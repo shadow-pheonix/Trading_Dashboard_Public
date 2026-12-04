@@ -439,7 +439,6 @@ class BotFiles:
                 raise InvalidData()
             accounts, positions, histories, state_times, price_times, strategies = [], [], {}, [], [], []
             invested, entry_equities = [], []
-            uses_idle, idle_times = False, []
             equity_samples = []
             complete = True
             for account in instance.accounts:
@@ -480,7 +479,6 @@ class BotFiles:
                     if version == 2 and opened is not None:
                         entry_equity = positive_optional(trade.get("entry_capital"))
                 elif version == 2:
-                    uses_idle = True
                     sample = (idle_balances or {}).get('accounts', {}).get(account.id)
                     attempted = (idle_balances or {}).get('attemptedAt')
                     # A balance fetched before this saved flat state could still include
@@ -489,10 +487,11 @@ class BotFiles:
                         idle_equity = number(sample['equity'])
                         if idle_equity >= 0:
                             entry_equity = idle_equity
-                            idle_times.append(sample['sampledAt'])
-                # Active wallets use saved entry capital; flat wallets use sampled idle
-                # equity. Never replace a missing active entry with a current balance.
-                entry_equities.append(entry_equity)
+                # Home reports historical capital of open trades only. A confirmed
+                # flat wallet cannot hide/dilute it. Invalid states already reject
+                # the snapshot; keep idle cash only in the separate chart estimate.
+                if trade is not None:
+                    entry_equities.append(entry_equity)
                 if version == 2:
                     # Legacy direct-reader estimate; the authenticated app uses
                     # the shared Main mark from the same HL equity/P&L sample.
@@ -513,8 +512,7 @@ class BotFiles:
             return self.summarize(instance, period, selected, histories, accounts, positions, strategies,
                                   complete, state_times, price_times, now, mode, version,
                                   capital=(complete_sum(invested), complete_sum(entry_equities)),
-                                  btc_ticker=btc_ticker, uses_idle=uses_idle,
-                                  idle_sampled_at=min(idle_times) if idle_times else None,
+                                  btc_ticker=btc_ticker,
                                   edge_analytics=analytics(estimate=equity_open_estimate(equity_samples, now)))
 
     @staticmethod

@@ -248,7 +248,8 @@ class V2Case(unittest.TestCase):
         performance = self.dashboard()[1]['openPerformance']
         self.assertEqual(100, performance['investedUsd'])
         self.assertEqual(20, performance['investedReturnPct'])
-        self.assertIsNone(performance['entryEquityUsd']); self.assertIsNone(performance['entryEquityReturnPct'])
+        self.assertEqual(1000, performance['entryEquityUsd'])
+        self.assertAlmostEqual(2, performance['entryEquityReturnPct'])
 
     def test_entry_margin_is_cash_committed_not_effective_leverage_capital(self):
         self.app.config = Config((replace(self.main, accounts=(self.accounts[0],)),))
@@ -339,28 +340,28 @@ class V2Case(unittest.TestCase):
         self.app.balances = Balances(query, clock=clock or (lambda: NOW), monotonic=monotonic or (lambda: 0))
         return main
 
-    def test_flat_wallet_uses_current_idle_equity_active_wallet_keeps_entry_snapshot(self):
+    def test_flat_wallet_cash_is_excluded_and_active_wallet_keeps_entry_snapshot(self):
         self.state(self.accounts[0], dict(self.open_trade(), entry_capital=1000))
         calls = Mock(side_effect=lambda address: 9000 if address.endswith('a') else 500)
         main = self.configure_idle_balances(calls)
-        self.assertIsNone(self.dashboard()[1]['openPerformance']['entryEquityUsd'])
+        self.assertEqual(1000, self.dashboard()[1]['openPerformance']['entryEquityUsd'])
         calls.assert_not_called()
         self.assertEqual(9500, self.request(path='/v2/balances', query='')[1]['equity'])
         body = self.dashboard()[1]
         performance = body['openPerformance']
-        self.assertEqual(1500, performance['entryEquityUsd'])  # Entry 1000 + idle 500, not current total 9500.
-        self.assertAlmostEqual(20 / 1500 * 100, performance['entryEquityReturnPct'])
-        self.assertTrue(performance['usesIdleBalances']); self.assertEqual(NOW, performance['idleBalanceSampledAt'])
+        self.assertEqual(1000, performance['entryEquityUsd'])  # Only saved active capital, not idle 500 or current 9500.
+        self.assertAlmostEqual(20 / 1000 * 100, performance['entryEquityReturnPct'])
+        self.assertFalse(performance['usesIdleBalances']); self.assertIsNone(performance['idleBalanceSampledAt'])
         self.assertEqual(2, calls.call_count)
         self.assertNotIn('synthetic-', json.dumps(body))
         self.assertNotIn('accounts', performance)  # Per-wallet samples stay private.
         self.assertEqual({'a', 'b'}, set(self.app.balances.peek(main)['accounts']))
         self.assertIsNone(self.app.balances.peek(replace(main, id='foreign')))
         self.app.config = Config((replace(main, accounts=(replace(main.accounts[0], strategy='M2'), main.accounts[1])),))
-        self.assertEqual(1500, self.dashboard('model=M2')[1]['openPerformance']['entryEquityUsd'])
+        self.assertEqual(1000, self.dashboard('model=M2')[1]['openPerformance']['entryEquityUsd'])
         self.assertEqual(2, calls.call_count)  # Model/period and stream snapshots do not query balances.
 
-    def test_idle_failure_clears_denominator_but_active_balance_failure_does_not_replace_entry(self):
+    def test_idle_and_active_balance_failure_do_not_replace_saved_entry_capital(self):
         self.state(self.accounts[0], dict(self.open_trade(), entry_capital=1000))
         tick = [0]
         def active_failure(address):
@@ -369,14 +370,14 @@ class V2Case(unittest.TestCase):
         calls = Mock(side_effect=active_failure)
         self.configure_idle_balances(calls, monotonic=lambda: tick[0])
         self.assertIsNone(self.request(path='/v2/balances', query='')[1]['equity'])
-        self.assertEqual(1500, self.dashboard()[1]['openPerformance']['entryEquityUsd'])
+        self.assertEqual(1000, self.dashboard()[1]['openPerformance']['entryEquityUsd'])
         def idle_failure(address):
             if address.endswith('b'): raise RuntimeError('private data')
             return 9000
         tick[0] = 10; calls.side_effect = idle_failure
         self.request(path='/v2/balances', query='')
         performance = self.dashboard()[1]['openPerformance']
-        self.assertIsNone(performance['entryEquityUsd']); self.assertIsNone(performance['entryEquityReturnPct'])
+        self.assertEqual(1000, performance['entryEquityUsd']); self.assertAlmostEqual(2, performance['entryEquityReturnPct'])
         self.assertIsNone(performance['idleBalanceSampledAt'])
         tick[0] = 20; calls.side_effect = lambda _: 500
         self.request(path='/v2/balances', query='')
@@ -384,7 +385,7 @@ class V2Case(unittest.TestCase):
         self.assertIsNone(self.dashboard()[1]['openPerformance']['entryEquityUsd'])
         self.assertEqual(6, calls.call_count)
 
-    def test_newly_flat_wallet_requires_refresh_zero_idle_is_valid_and_idle_samples_do_not_poll(self):
+    def test_flat_state_age_and_idle_samples_do_not_hide_entry_capital_or_poll(self):
         self.state(self.accounts[0], dict(self.open_trade(), entry_capital=1000))
         moment = [NOW - 10]; tick = [0]
         calls = Mock(return_value=0)
@@ -392,13 +393,13 @@ class V2Case(unittest.TestCase):
         self.request(path='/v2/balances', query='')
         self.assertEqual(1000, self.dashboard()[1]['openPerformance']['entryEquityUsd'])
         os.utime(self.accounts[1].state_path, ns=(NOW * 1000000,) * 2)
-        self.assertIsNone(self.dashboard()[1]['openPerformance']['entryEquityUsd'])
+        self.assertEqual(1000, self.dashboard()[1]['openPerformance']['entryEquityUsd'])
         tick[0] = 10; moment[0] = NOW
         self.request(path='/v2/balances', query='')
         self.assertEqual(1000, self.dashboard()[1]['openPerformance']['entryEquityUsd'])  # Inclusive boundary.
         tick[0] = 3600
         for _ in range(3):
-            self.assertEqual(NOW, self.dashboard()[1]['openPerformance']['idleBalanceSampledAt'])
+            self.assertIsNone(self.dashboard()[1]['openPerformance']['idleBalanceSampledAt'])
         self.assertEqual(4, calls.call_count)  # Old samples retain their timestamp; never start idle refresh.
         self.state(self.accounts[0])
         performance = self.dashboard()[1]['openPerformance']
@@ -416,13 +417,13 @@ class V2Case(unittest.TestCase):
                 if event['type'] == 'websocket.send':
                     values.append(json.loads(event['text']))
                     if len(values) == 1:
-                        self.assertIsNone(values[0]['openPerformance']['entryEquityUsd'])
+                        self.assertEqual(1000, values[0]['openPerformance']['entryEquityUsd'])
                         calls.assert_not_called()
                         await self.app.balances.get(main)
                     else:
                         await queue.put({'type': 'websocket.disconnect'})
             await self.app(self.scope(path='/v2/live', query='period=All&model=all'), queue.get, send)
-            self.assertEqual(1500, values[1]['openPerformance']['entryEquityUsd'])
+            self.assertEqual(1000, values[1]['openPerformance']['entryEquityUsd'])
             self.assertEqual(2, calls.call_count)
         self.loop.run_until_complete(exercise())
 

@@ -155,10 +155,12 @@ equity for the configured addresses.
 
 Check that invested return uses recorded entry margin, or matched Hyperliquid
 entry notional divided by its actual exchange leverage, rather than the bot's
-effective exposure leverage. All-wallet capital combines active wallets' saved entry
-equity and flat wallets' sampled current equity. Confirm sample timestamps privately in the API;
-refresh after a newly closed trade. Missing entry capital or a failed idle
-sample must leave the percentage unavailable. BTC price should match the P&L
+effective exposure leverage. Home's entry capital sums saved entry equity only
+for open trades, including both wallets. Check M1, M2 and M3 trading alone and
+in combinations: flat models and failed idle-balance queries must not hide or
+dilute the return. Missing capital on an open trade must remain unavailable;
+no open trades must produce a null percentage. Equity-chart open estimates
+retain their separate capital basis. BTC price should match the P&L
 number's size, and the bracketed change should be half that size. Check the dot
 before the BTC dollar symbol: green on a higher accepted quote, red on a lower
 one, unchanged on equal quotes; neutral before comparison or while stale/offline.

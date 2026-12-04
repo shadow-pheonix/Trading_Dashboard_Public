@@ -354,28 +354,25 @@ New clients hide older servers' unverified invested percentages when the basis
 marker is absent. The marker is optional for API compatibility and has no other
 accepted value. Combined trade-stat leverage keeps its existing separate basis.
 
-The legacy all-wallet capital denominator includes every configured wallet in the
-instance, regardless of the selected model. Active wallets use positive saved
-`entry_capital` with a known entry time, retained in trade state until closing.
-Flat wallets use their latest successful current perpetual equity sample from
-the existing demand-only balance request. Zero idle equity is valid. Per-wallet
-samples stay private; model totals cannot identify which wallet is active.
-An active wallet's current equity never replaces missing entry capital.
-Home labels its second percentage "On entry capital" and displays it only when
-`usesIdleBalances=false`, so current flat-wallet cash is never presented as money
-recorded at entry. Both Home percentages show their dollar denominator, or an
-explicit unavailable entry amount. The existing mixed-capital API fields remain
-unchanged for Analytics snapshot compounding and older clients.
+Home's entry-capital denominator sums positive saved `entry_capital` for open
+positions with known entry times, before merging A/B wallets. Confirmed flat
+wallets contribute nothing and require no balance sample. One open model or one
+open wallet can therefore display a return while all other models are flat.
+Missing/invalid capital on any open position makes the complete denominator
+unavailable; current account equity never substitutes for historical entry capital.
+Model filters still affect the numerator, not this instance-wide active-capital
+basis. With no open trades, capital is zero and its return is null.
 
-A flat wallet's balance fetch must begin at or after its saved flat state was
-written; an older sample could contain its previous position's open P&L. A trade
-closing after the sample therefore needs manual refresh or instance reopening.
-Missing/failed idle samples or missing active entry capital make the whole
-denominator unavailable. A later failed idle request replaces the earlier
-sample rather than silently reusing it. A failed current query for an active
-wallet does not invalidate its saved entry capital. Foreground clients can refresh
-the shared samples as described under [demand-only balances](#demand-only-perpetual-balances).
-Balance cards retain explicit stale/failure labels.
+`usesIdleBalances=false` and `idleBalanceSampledAt=null` identify this actual
+entry-capital basis, so the installed app displays it without an APK update.
+Older servers' mixed-capital fields and validation remain supported: the app
+continues hiding their entry-capital display when `usesIdleBalances=true`.
+The separate legacy chart estimator still uses saved active capital plus valid
+idle samples, requiring each flat-wallet fetch to begin after its saved flat
+state was written. Main's shared Edge mark still uses its own matched HL
+portfolio equity/P&L sample. Neither chart calculation uses Home's new denominator.
+A failed active-account balance query does not invalidate saved entry capital;
+margin and balance availability retain their existing independent checks.
 The app shows the displayed snapshot's update time once beside Read-only portfolio;
 sample timestamps remain in the API, independently of live prices.
 

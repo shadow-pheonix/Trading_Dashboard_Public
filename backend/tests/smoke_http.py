@@ -159,8 +159,8 @@ def main():
             assert body['openPerformance']['investedBasis'] == 'entry_margin'
             assert body['openPerformance']['investedUsd'] == 40
             assert body['openPerformance']['investedReturnPct'] == 50
-            assert body['openPerformance']['entryEquityUsd'] == 1100
-            assert abs(body['openPerformance']['entryEquityReturnPct'] - 20 / 1100 * 100) < 1e-9
+            assert body['openPerformance']['entryEquityUsd'] == 1000
+            assert abs(body['openPerformance']['entryEquityReturnPct'] - 20 / 1000 * 100) < 1e-9
             assert body['normalizedEquity']['historySource'] == 'edge_csv'
             assert body['normalizedEquity']['walletScope'] == 'all'
             assert abs(body['normalizedEquity']['openEstimate']['returnPct'] - 20 / 180 * 100) < 1e-6
@@ -201,14 +201,10 @@ def main():
                         assert abs(body['normalizedEquity']['points'][-1]['equity'] - 10049.76) < 1e-6
                         assert abs(body['normalizedEquity']['openEstimate']['returnPct'] - 20 / 180 * 100) < 1e-6
                     if mode == 'real':
-                        assert body['openPerformance']['entryEquityUsd'] == 1100
-                        assert abs(body['openPerformance']['entryEquityReturnPct'] - 20 / 1100 * 100) < 1e-6
-                        assert body['openPerformance']['usesIdleBalances']
-                        idle_sampled = body['openPerformance']['idleBalanceSampledAt']
-                        # The flat wallet is sampled later in this fixture. The total
-                        # balance reports the oldest sample across *all* wallets.
-                        assert balance['sampledAt'] < idle_sampled <= balance['generatedAt']
-                        assert balance['attemptedAt'] <= idle_sampled <= body['generatedAt']
+                        assert body['openPerformance']['entryEquityUsd'] == 1000
+                        assert abs(body['openPerformance']['entryEquityReturnPct'] - 20 / 1000 * 100) < 1e-6
+                        assert not body['openPerformance']['usesIdleBalances']
+                        assert body['openPerformance']['idleBalanceSampledAt'] is None
                     assert all(t['accountId'] in ['M1','M2','M3'] for t in body['trades'])
                     stream.send('unexpected command')
                     try:

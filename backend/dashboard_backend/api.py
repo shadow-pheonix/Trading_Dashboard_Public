@@ -23,6 +23,10 @@ def all_model_capital_requested(scope):
     return [v for k, v in scope.get('headers', []) if k.lower() == b'x-dashboard-capital'] == [b'all_models']
 
 
+def chart_refresh_requested(scope):
+    return [v for k, v in scope.get('headers', []) if k.lower() == b'x-dashboard-refresh'] == [b'1']
+
+
 class Limits:
     """Single-worker, bounded sliding windows. Forwarded IP headers are untrusted."""
     def __init__(self, clock=time.monotonic):
@@ -160,9 +164,10 @@ class Application:
             return 200, body
         query = scope.get('query_string')
         if scope["path"] == "/v2/dashboard" and query in (b"view=macd", b"view=chart", *LIVE_CHART_QUERIES):
-            value = await (self.indicators.chart(instance, live=True, history=256) if query == LEGACY_LIVE_CHART_QUERY else
-                           self.indicators.chart(instance, live=True) if query == LIVE_CHART_QUERY else
-                           self.indicators.chart(instance) if query == b'view=chart' else self.indicators.get(instance))
+            refresh_options = {'force': True} if chart_refresh_requested(scope) else {}
+            value = await (self.indicators.chart(instance, live=True, history=256, **refresh_options) if query == LEGACY_LIVE_CHART_QUERY else
+                           self.indicators.chart(instance, live=True, **refresh_options) if query == LIVE_CHART_QUERY else
+                           self.indicators.chart(instance, **refresh_options) if query == b'view=chart' else self.indicators.get(instance, **refresh_options))
             if query != b'view=macd':
                 value.update(await asyncio.to_thread(self.files.chart_annotations, instance, self.clock()))
                 chart_time(value, self.clock())

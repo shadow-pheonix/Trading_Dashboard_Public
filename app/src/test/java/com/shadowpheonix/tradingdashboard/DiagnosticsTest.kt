@@ -7,6 +7,17 @@ import java.nio.file.Files
 import java.util.zip.ZipFile
 
 class DiagnosticsTest {
+    @Test fun forcedRequestDiagnosticsContainOnlyAFixedFlag() {
+        val connection = Connection("id", "private-label", "https://private.invalid", "a".repeat(64))
+        val client = okhttp3.OkHttpClient()
+        try {
+            val values = diagnosticRequestValues(client.newCall(liveChartRequest(connection, force = true)))
+            assertEquals(setOf(DiagnosticField.Endpoint, DiagnosticField.Scope, DiagnosticField.Forced), values.keys)
+            assertEquals(1L, values[DiagnosticField.Forced])
+            assertFalse(values.toString().contains("private"))
+        } finally { client.dispatcher.executorService.shutdown(); client.connectionPool.evictAll() }
+    }
+
     @Test fun gestureAndOverlayDiagnosticsExportOnlyNumericDecisions() = inDirectory { dir ->
         val store = DiagnosticStore(dir) { 100000 }
         store.append(DiagnosticRecord(99000, DiagnosticEvent.ChartGesture, mapOf(

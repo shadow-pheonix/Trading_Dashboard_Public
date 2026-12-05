@@ -190,6 +190,14 @@ signal EMA lines with histogram bars for M1(300), M2(450) and M3(600), using the
 inspection, loading/stale states and both themes; Home retains position details.
 Rotate/resize a tablet: both previews must show more history at readable spacing,
 using extended closed MACD when available, and retain legacy-server fallbacks.
+With extended reconstruction unavailable, publish a newer captured MACD series:
+its latest values must replace retained history in cards and full screen. Open
+Strategies, leave/return and tap both refresh buttons: each must request a forced
+refresh and replace chart data on receipt. Refresh must remain usable during a
+dashboard reconnect; a cancelled old request must not clear newer progress.
+Verify normal polling remains cached, forced viewers share a fetch, and provider
+rate-limit cooldowns remain respected. Fresh data depends on the source responding;
+an unavailable capture must stay explicitly unavailable/stale rather than guessed.
 Verify the [extended full-screen chart](API-v2.md#live-candle-and-extended-macd):
 pan across 512 slots, keep zoom within 12–512, and check the forming candle and
 provisional MACD update together. Test rollover, refresh failure and offline

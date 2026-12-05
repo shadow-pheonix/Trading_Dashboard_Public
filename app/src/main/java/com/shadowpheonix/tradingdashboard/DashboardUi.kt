@@ -148,10 +148,11 @@ fun DashboardApp(vm: DashboardViewModel, appLockEnabled: Boolean = true, appLock
                 }
             }) { padding ->
                 Column(Modifier.fillMaxSize().padding(padding)) {
-                    Header(state, vm::refresh, vm::select,
+                    Header(state, if (state.page == Page.Strategies) vm::refreshChart else vm::refresh, vm::select,
                         onPortfolio = if (portfolioAvailable(state)) ({ portfolioOpen = true }) else null,
                         onManage = { vm.page(Page.Settings) })
-                    if (state.refreshing) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Blue)
+                    if (if (state.page == Page.Strategies) state.macdRefreshing else state.refreshing)
+                        LinearProgressIndicator(Modifier.fillMaxWidth(), color = Blue)
                     state.error?.let { message ->
                         Notice(message, Red, action = "Dismiss", onAction = vm::dismissError)
                     }
@@ -188,10 +189,10 @@ internal fun Header(state: DashboardState, onRefresh: () -> Unit, onSelect: (Str
                     }
                 }
             }
-            OutlinedIconButton(onClick = onRefresh, enabled = !state.refreshing && state.active != null,
+            OutlinedIconButton(onClick = onRefresh, enabled = state.active != null && (state.page == Page.Strategies || !state.refreshing),
                 shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Line),
                 colors = IconButtonDefaults.outlinedIconButtonColors(containerColor = CardSurface, contentColor = Ink)) {
-                Icon(Icons.Outlined.Refresh, "Refresh dashboard", Modifier.size(21.dp))
+                Icon(Icons.Outlined.Refresh, if (state.page == Page.Strategies) "Refresh strategy data" else "Refresh dashboard", Modifier.size(21.dp))
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,

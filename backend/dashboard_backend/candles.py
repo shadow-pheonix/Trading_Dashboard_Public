@@ -3,7 +3,7 @@ import asyncio
 import copy
 import time
 
-from .indicators import DISPLAY, INTERVAL, LIVE_CHART_WINDOW, fetch_candles
+from .indicators import DISPLAY, INTERVAL, LIVE_CHART_WINDOW, MarketRateLimited, fetch_candles
 from .validation import InvalidData, integer, number
 
 
@@ -36,12 +36,14 @@ class CandleSeries:
         self.candles, self.sampled_at = [], None
         self.task, self.retry_at = None, 0
         self.failed = False
+        self.rate_limited_until = 0
 
-    def get(self):
+    def get(self, force=False):
         now = self.clock()
         target = now // INTERVAL * INTERVAL - INTERVAL
         fresh = bool(self.candles and self.candles[-1]['timestamp'] == target)
-        if not fresh and (self.task is None or self.task.done()) and now >= self.retry_at:
+        if (force or not fresh) and (self.task is None or self.task.done()) and (
+                now >= self.retry_at or force and now >= self.rate_limited_until):
             self.task = asyncio.create_task(self._refresh(target))
         refreshing = self.task is not None and not self.task.done()
         if self.sampled_at is not None and self.sampled_at > now:
@@ -58,9 +60,11 @@ class CandleSeries:
             value = ohlc_page(rows, start, target)
             self.candles, self.sampled_at = value, self.clock()
             self.retry_at, self.failed = 0, False
-        except Exception:
+        except Exception as error:
             self.failed = True
             self.retry_at = self.clock() + 30000
+            if isinstance(error, MarketRateLimited):
+                self.rate_limited_until = self.retry_at
             # Keep the last complete window. No provider response/exception output.
 
 
@@ -70,13 +74,15 @@ class LiveCandleSeries:
         self.clock, self.fetch = clock, fetch
         self.candles, self.forming, self.sampled_at = [], None, None
         self.task, self.retry_at, self.failed = None, 0, False
+        self.rate_limited_until = 0
 
-    def get(self):
+    def get(self, force=False):
         now = self.clock()
         current = now // INTERVAL * INTERVAL
         fresh = (self.sampled_at is not None and 0 <= now-self.sampled_at < 5000 and
                  self.forming is not None and self.forming['timestamp'] == current)
-        if not fresh and now >= self.retry_at and (self.task is None or self.task.done()):
+        if (force or not fresh) and (self.task is None or self.task.done()) and (
+                now >= self.retry_at or force and now >= self.rate_limited_until):
             self.task = asyncio.create_task(self._refresh(current))
         if self.sampled_at is not None and self.sampled_at > now:
             return dict(chartWindow=LIVE_CHART_WINDOW, candles=[], candleStatus='loading', candleSampledAt=None, formingCandle=None)
@@ -99,6 +105,8 @@ class LiveCandleSeries:
                 return  # Boundary rollover is not a provider failure; the next viewer request can retry immediately.
             self.candles, self.forming, self.sampled_at = candles[:-1], candles[-1], sampled
             self.retry_at, self.failed = 0, False
-        except Exception:
+        except Exception as error:
             self.failed = True
             self.retry_at = self.clock() + 30000
+            if isinstance(error, MarketRateLimited):
+                self.rate_limited_until = self.retry_at

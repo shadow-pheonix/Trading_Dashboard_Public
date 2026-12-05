@@ -175,13 +175,13 @@ class DashboardApi {
         })
     }
 
-    suspend fun macd(connection: Connection): MacdSnapshot {
-        return try { fetchMacd(liveChartRequest(connection), allowLegacy = true) }
+    suspend fun macd(connection: Connection, force: Boolean = false): MacdSnapshot {
+        return try { fetchMacd(liveChartRequest(connection, force = force), allowLegacy = true) }
         catch (_: LegacyChartEndpoint) {
-            try { fetchMacd(liveChartRequest(connection, history = 256), allowLegacy = true) }
+            try { fetchMacd(liveChartRequest(connection, history = 256, force = force), allowLegacy = true) }
             catch (_: LegacyChartEndpoint) {
-                try { fetchMacd(chartRequest(connection), allowLegacy = true) }
-                catch (_: LegacyChartEndpoint) { fetchMacd(macdRequest(connection)) }
+                try { fetchMacd(chartRequest(connection, force = force), allowLegacy = true) }
+                catch (_: LegacyChartEndpoint) { fetchMacd(macdRequest(connection, force = force)) }
             }
         }
     }
@@ -342,14 +342,16 @@ class DashboardError(message: String) : IOException(message)
 fun balanceRequest(connection: Connection): Request = dashboardRequest(connection, "All", "all")
     .newBuilder().removeHeader("X-Dashboard-Margin").removeHeader("X-Dashboard-Capital").url(validatedBaseUrl(connection.baseUrl).newBuilder().encodedPath("/v2/balances").build()).build()
 
-fun macdRequest(connection: Connection): Request = dashboardRequest(connection, "All", "all")
-    .let { it.newBuilder().removeHeader("X-Dashboard-Margin").removeHeader("X-Dashboard-Capital").url(it.url.newBuilder().query(null).addQueryParameter("view", "macd").build()).build() }
+fun macdRequest(connection: Connection, force: Boolean = false): Request = dashboardRequest(connection, "All", "all")
+    .let { it.newBuilder().removeHeader("X-Dashboard-Margin").removeHeader("X-Dashboard-Capital")
+        .apply { if (force) { header("X-Dashboard-Refresh", "1"); header("Cache-Control", "no-cache") } }
+        .url(it.url.newBuilder().query(null).addQueryParameter("view", "macd").build()).build() }
 
-fun chartRequest(connection: Connection): Request = macdRequest(connection).let {
+fun chartRequest(connection: Connection, force: Boolean = false): Request = macdRequest(connection, force).let {
     it.newBuilder().url(it.url.newBuilder().setQueryParameter("view", "chart").build()).build()
 }
 
-fun liveChartRequest(connection: Connection, history: Int = LIVE_CHART_CANDLES): Request = chartRequest(connection).let {
+fun liveChartRequest(connection: Connection, history: Int = LIVE_CHART_CANDLES, force: Boolean = false): Request = chartRequest(connection, force).let {
     require(history in setOf(256, LIVE_CHART_CANDLES))
     it.newBuilder().url(it.url.newBuilder().addQueryParameter("history", history.toString()).addQueryParameter("live", "1").build()).build()
 }

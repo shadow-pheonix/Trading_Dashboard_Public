@@ -96,15 +96,19 @@ class MacdSession(private val scope: CoroutineScope,
     private val pause: suspend (Long) -> Unit = { delay(it) },
     private val cache: MacdCache? = null,
     private val onCached: (MacdSnapshot) -> Unit = onValue,
-    private val onRefreshing: () -> Unit = {}) {
+    private val onRefreshing: () -> Unit = {},
+    private val forceFetch: suspend (Connection) -> MacdSnapshot = fetch,
+    private val onFetching: (Boolean) -> Unit = {}) {
     private var job: Job? = null
     private var active: Connection? = null
     private var online: MacdSnapshot? = null
+    private var generation = 0L
     fun select(connection: Connection?, enabled: Boolean, refresh: Boolean = false) {
         if (!enabled || connection == null) { close(); return }
         if (!refresh && active?.id == connection.id && active?.accessKey == connection.accessKey && job?.isActive == true) return
         val continuing = online.takeIf { active?.id == connection.id && active?.accessKey == connection.accessKey && job?.isActive == true }
         close(); active = connection
+        val selectedGeneration = generation
         online = continuing
         job = scope.launch {
             var retained = continuing ?: try { cache?.load(connection) }
@@ -112,9 +116,17 @@ class MacdSession(private val scope: CoroutineScope,
                 catch (_: Exception) { null }
             ensureActive()
             if (continuing == null) retained?.let(onCached)
+            var firstRequest = true
             while (true) {
                 try {
-                    val value = fetch(connection)
+                    val force = firstRequest
+                    firstRequest = false
+                    val value = try {
+                        onFetching(true)
+                        if (force) forceFetch(connection) else fetch(connection)
+                    } finally {
+                        if (generation == selectedGeneration) onFetching(false)
+                    }
                     ensureActive()
                     if (value.models.isNotEmpty() || value.candles.isNotEmpty() || value.annotationStatus != null) {
                         if (retained == null || value.generatedAt >= retained.generatedAt) {
@@ -156,5 +168,5 @@ class MacdSession(private val scope: CoroutineScope,
         if (pending != null) close()
         scope.launch { pending?.cancelAndJoin(); cache?.forget(id) }
     }
-    fun close() { job?.cancel(); job = null; active = null; online = null }
+    fun close() { generation++; job?.cancel(); job = null; active = null; online = null; onFetching(false) }
 }

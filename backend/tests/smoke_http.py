@@ -67,11 +67,12 @@ def main():
             str(store.path), str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             base = f'http://127.0.0.1:{port}'
-            def call(path, auth=True, method='GET', margin=False, capital=False):
+            def call(path, auth=True, method='GET', margin=False, capital=False, refresh=False):
                 request = urllib.request.Request(base + path, method=method,
                     headers=({'Authorization': 'Bearer ' + token} if auth else {}) |
                             ({'X-Dashboard-Margin': '1'} if margin else {}) |
-                            ({'X-Dashboard-Capital': 'all_models'} if capital else {}))
+                            ({'X-Dashboard-Capital': 'all_models'} if capital else {}) |
+                            ({'X-Dashboard-Refresh': '1'} if refresh else {}))
                 try:
                     with urllib.request.urlopen(request, timeout=5) as response:
                         return response.status, json.load(response)
@@ -118,6 +119,12 @@ def main():
                     assert extended['points'][-96:] == captured['points']
                     assert all(abs(p['macd']) < 0.00001 and abs(p['signal']) < 0.00001 for p in extended['points'][:96])
                     assert [p['timestamp'] for p in extended['points']] == [c['timestamp'] for c in live_chart['candles']]
+                forced_status, forced = call(live_query, refresh=True)
+                assert forced_status == 200 and forced['formingCandle']['close'] == 80060
+                assert forced['chartMacdStatus'] == 'ok'
+                assert all(extended['points'][-96:] == captured['points']
+                           for extended, captured in zip(forced['chartModels'], forced['models']))
+                assert forced['formingModels'] != live_chart['formingModels']
             assert indicator_chart['source'] == 'binance_spot_closed'
             assert [m['id'] for m in indicator_chart['models']] == ['M1', 'M2', 'M3']
             assert all(len(m['points']) == 96 for m in indicator_chart['models'])

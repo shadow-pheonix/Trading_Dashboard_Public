@@ -13,6 +13,52 @@ class MacdTest {
             (1..3).map { n -> MacdModel("M$n", (n + 1) * 150, (n + 1) * 450, (n + 1) * 150,
                 (0..95).map { i -> MacdPoint(target - (95 - i) * MACD_INTERVAL, i.toDouble(), 20.0, i - 20.0) }) })
     }
+
+    @Test fun enteringAndManualRefreshForceNetworkWhileRegularPollingDoesNot() = runBlocking {
+        var normal = 0; var forced = 0; var busy = false
+        val session = MacdSession(this, { normal++; snapshot() }, {}, { fail(it) },
+            pause = { if (normal == 0) yield() else awaitCancellation() },
+            forceFetch = { forced++; snapshot() }, onFetching = { busy = it })
+        suspend fun drain() { repeat(12) { yield() } }
+        try {
+            session.select(connection, true); drain()
+            assertEquals(1, forced); assertEquals(1, normal); assertFalse(busy)
+            session.select(connection, true); drain(); assertEquals(1, forced)
+            session.select(connection, false); session.select(connection, true); drain()
+            assertEquals(2, forced)
+            session.select(connection, true, refresh = true); drain(); assertEquals(3, forced)
+        } finally { session.close() }
+    }
+
+    @Test fun cancelledOldRefreshCannotClearTheNewRequestsProgress() = runBlocking {
+        var count = 0; var busy = false; var published = 0
+        val old = CompletableDeferred<Unit>(); val next = CompletableDeferred<Unit>()
+        val session = MacdSession(this, { snapshot() }, { published++ }, { fail(it) },
+            pause = { awaitCancellation() }, forceFetch = {
+                count++
+                if (count == 1) try { awaitCancellation() } finally { withContext(NonCancellable) { old.await() } }
+                else { next.await(); snapshot() }
+            }, onFetching = { busy = it })
+        suspend fun drain() { repeat(12) { yield() } }
+        try {
+            session.select(connection, true); drain(); assertTrue(busy)
+            session.select(connection, true, refresh = true); drain(); assertTrue(busy)
+            old.complete(Unit); drain(); assertTrue(busy)
+            next.complete(Unit); drain(); assertFalse(busy); assertEquals(1, published)
+        } finally { old.complete(Unit); next.complete(Unit); session.close() }
+    }
+
+    @Test fun forceHeadersStayOnChartRequestsAndKeepEveryLegacyFallback() {
+        val requests = listOf(liveChartRequest(connection, force = true), liveChartRequest(connection, 256, force = true),
+            chartRequest(connection, force = true), macdRequest(connection, force = true))
+        requests.forEach {
+            assertEquals("1", it.header("X-Dashboard-Refresh"))
+            assertEquals("no-cache", it.header("Cache-Control"))
+            assertNull(it.header("X-Dashboard-Margin")); assertNull(it.header("X-Dashboard-Capital"))
+        }
+        listOf(liveChartRequest(connection), macdRequest(connection), dashboardRequest(connection, "All", "all"),
+            balanceRequest(connection), alertRequest(connection, 0)).forEach { assertNull(it.header("X-Dashboard-Refresh")) }
+    }
     @Test fun strictThreeModelsClosedCandlesAndStaleness() {
         val value = snapshot(); validateMacd(value)
         assertFalse(macdIsStale(value, value.generatedAt))

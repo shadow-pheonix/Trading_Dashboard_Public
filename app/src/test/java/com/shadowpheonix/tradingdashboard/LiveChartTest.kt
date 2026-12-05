@@ -29,7 +29,8 @@ class LiveChartTest {
             assertEquals(220, previewMacdPoints(preview, 1100f).size)
             assertEquals(511, previewMacdPoints(preview, 4000f).size)
             assertFalse(previewMacdIsStale(snapshot, id, now))
-            assertTrue(previewMacdIsStale(snapshot.copy(chartMacdStatus = "stale"), id, now))
+            assertFalse(previewMacdIsStale(snapshot.copy(chartMacdStatus = "stale"), id, now))
+            assertEquals(96, previewMacdModel(snapshot.copy(chartMacdStatus = "stale"), id)!!.points.size)
             assertTrue(previewMacdIsStale(snapshot, id, now + MACD_INTERVAL))
             val legacy = snapshot.copy(chartModels = emptyList())
             assertEquals(96, previewMacdModel(legacy, id)!!.points.size)
@@ -37,6 +38,24 @@ class LiveChartTest {
         }
         assertNull(previewMacdModel(null, "M1"))
         assertTrue(previewMacdIsStale(null, "M1", now))
+    }
+
+    @Test fun retainedExtendedHistoryCannotHideNewerCapturedValues() {
+        val fresh = value()
+        val retained = fresh.chartModels.map { model -> model.copy(points = model.points.map {
+            it.copy(timestamp = it.timestamp - MACD_INTERVAL, macd = 40.0, signal = 20.0, histogram = 20.0)
+        }) }
+        val snapshot = fresh.copy(chartModels = retained, chartMacdStatus = "stale", formingModels = emptyList())
+        for (id in listOf("M1", "M2", "M3")) {
+            assertEquals(fresh.models.find { it.id == id }, previewMacdModel(snapshot, id))
+            assertFalse(previewMacdIsStale(snapshot, id, now))
+            val full = chartModel(snapshot, id, now)!!
+            assertEquals(96, full.points.size)
+            assertEquals(current - MACD_INTERVAL, full.points.last().timestamp)
+            assertEquals(0.0, full.points.last().macd, 0.0)
+        }
+        assertTrue(previewMacdIsStale(snapshot.copy(status = "stale"), "M1", now))
+        assertEquals(511, previewMacdModel(fresh, "M1")!!.points.size)
     }
 
     @Test fun legacy256PayloadsRemainValidAndRequestFallbackKeepsLiveData() {

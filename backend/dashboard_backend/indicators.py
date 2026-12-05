@@ -12,11 +12,16 @@ from .validation import InvalidData, integer, number
 INTERVAL = 900000
 HISTORY = 24999  # Bot's 25k spot buffer, excluding the open partial candle.
 DISPLAY = 96
+FORCED_REFRESH_WAIT_SECONDS = 8
 LIVE_CHART_WINDOW = 512
 LIVE_CHART_QUERY = b'view=chart&history=512&live=1'
 LEGACY_LIVE_CHART_QUERY = b'view=chart&history=256&live=1'
 LIVE_CHART_QUERIES = (LIVE_CHART_QUERY, LEGACY_LIVE_CHART_QUERY)
 SPANS = (("M1", 300, 900, 300), ("M2", 450, 1350, 450), ("M3", 600, 1800, 600))
+
+
+class MarketRateLimited(InvalidData):
+    """A public provider throttle remains binding even for an explicit refresh."""
 
 
 def fetch_candles(start, end):
@@ -39,7 +44,7 @@ def fetch_candles(start, end):
             code = error.code
             error.close()
             if code in (418, 429):
-                break
+                raise MarketRateLimited() from None
         except (OSError, ValueError, InvalidData):
             pass
     raise InvalidData() from None
@@ -117,26 +122,30 @@ class Indicators:
         self.task = None
         self.sampled_at = None
         self.retry_at = 0
+        self.rate_limited_until = 0
         self.failed = False
         self.bot_charts = {}
 
-    async def chart(self, instance, live=False, history=LIVE_CHART_WINDOW):
+    async def chart(self, instance, live=False, history=LIVE_CHART_WINDOW, force=False):
         if live and history not in (256, LIVE_CHART_WINDOW):
             raise InvalidData()
-        value = await self.get(instance)
         series = self.live_candles if live else self.price_candles
-        value.update(series.get())
+        prices = series.get(force=True) if force else series.get()
+        if (live or force) and getattr(series, 'task', None) is not None and not series.task.done():
+            await asyncio.shield(series.task)
+            prices = series.get()
+        # Read the capture after price I/O, so a new bot export during that wait
+        # is included in the same response rather than being stuck one poll behind.
+        value = await self.get(instance, force=True) if force else await self.get(instance)
+        value.update(prices)
         if live:
-            if series.task is not None and not series.task.done():
-                await asyncio.shield(series.task)
-                value.update(series.get())
             # Older APKs retain their exact window while sharing the larger OHLC cache.
             value.update(chartWindow=history, candles=value['candles'][-(history - 1):])
             from .chart_indicators import extend_chart
             extend_chart(value)
         return chart_time(value, self.clock())
 
-    async def get(self, instance):
+    async def get(self, instance, force=False):
         now = self.clock()
         if getattr(instance, "alerts_path", ""):
             # Import lazily to keep public candle constants in one canonical module.
@@ -159,8 +168,15 @@ class Indicators:
                         "status": "failed", "sampledAt": None, "models": []}
         target = now // INTERVAL * INTERVAL - INTERVAL
         fresh = bool(self.candles and self.candles[-1][0] == target)
-        if not fresh and (self.task is None or self.task.done()) and now >= self.retry_at:
-            self.task = asyncio.create_task(self._refresh(target))
+        if (force or not fresh) and (self.task is None or self.task.done()) and (
+                now >= self.retry_at or force and now >= self.rate_limited_until):
+            self.task = asyncio.create_task(self._refresh(target, force=force))
+        if force and self.task is not None and not self.task.done():
+            try:
+                await asyncio.wait_for(asyncio.shield(self.task), timeout=FORCED_REFRESH_WAIT_SECONDS)
+            except asyncio.TimeoutError:
+                pass  # Keep a cold seed running; do not block the page for minutes.
+            return await self.get(instance)
         refreshing = self.task is not None and not self.task.done()
         status = ("ok" if fresh else "stale" if self.models else
                   "loading" if refreshing else "failed" if self.failed else "loading")
@@ -168,12 +184,14 @@ class Indicators:
                 "source": "binance_spot_closed", "symbol": "BTCUSDT", "intervalMinutes": 15,
                 "status": status, "sampledAt": self.sampled_at, "models": copy.deepcopy(self.models)}
 
-    async def _refresh(self, target):
+    async def _refresh(self, target, force=False):
         try:
             # Keep only the needed closed window; publish atomically after complete gap checks.
             earliest = target - (HISTORY - 1) * INTERVAL
             previous = self.pending_candles or self.candles
             candles = [c for c in previous if earliest <= c[0] <= target]
+            if force and candles and candles[-1][0] == target:
+                candles = candles[:-1]  # Re-read the final closed input, even within the same candle bucket.
             start = candles[-1][0] + INTERVAL if candles else earliest
             while start <= target:
                 rows = await asyncio.to_thread(self.fetch, start, target + INTERVAL - 1)
@@ -187,7 +205,9 @@ class Indicators:
             self.sampled_at = self.clock()
             self.failed = False
             self.retry_at = 0
-        except Exception:
+        except Exception as error:
             # Do not emit provider responses/exceptions or replace last good data with zeros.
             self.failed = True
             self.retry_at = self.clock() + 30000
+            if isinstance(error, MarketRateLimited):
+                self.rate_limited_until = self.retry_at

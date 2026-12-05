@@ -19,6 +19,8 @@ zoom uses the same scale. Phase 0 means start, 1 release, 2 cancellation. These
 raw totals include motion before the gesture threshold and inspection drags.
 Overlay events record enabled/cache/failure state, metadata age and counts of
 received, eligible and geometrically visible arrows/stop rays, without prices.
+Chart requests include a numeric forced-refresh flag; Strategies records captured
+and extended series timestamps, sample counts and reconstruction failure state.
 Export includes
 only the last 24 hours, at most 2,000 events; two rolling private files are limited
 to 128 KiB each, with a separate bounded crash record. Older on-disk records may

@@ -46,13 +46,13 @@ class SyntheticBalances(Balances):
 
 
 class SyntheticIndicators:
-    async def chart(self, instance, live=False, history=512):
+    async def chart(self, instance, live=False, history=512, force=False):
         value = await self.get(instance)
         if live:
             current=value['generatedAt']//INTERVAL*INTERVAL
             value.update(chartWindow=history,candleStatus='ok',candleSampledAt=value['generatedAt'],
                 candles=[dict(timestamp=current-i*INTERVAL,open=80000,high=80100,low=79900,close=80000) for i in range(history-1,0,-1)],
-                formingCandle=dict(timestamp=current,open=80000,high=80100,low=79900,close=80050))
+                formingCandle=dict(timestamp=current,open=80000,high=80100,low=79900,close=80060 if force else 80050))
             # Finalized price differs from the bot sample; full MACD must still
             # survive this realistic case through the real authenticated HTTP path.
             value['candles'][-5]['close']=80014.01
@@ -62,7 +62,7 @@ class SyntheticIndicators:
                      for p in value['models'][0]['points']])
         return value
 
-    async def get(self, instance):
+    async def get(self, instance, force=False):
         now = int(time.time() * 1000)
         target = now // INTERVAL * INTERVAL - INTERVAL
         candles = [(target - (HISTORY - 1 - i) * INTERVAL, 80000.) for i in range(HISTORY)]

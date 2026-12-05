@@ -57,6 +57,23 @@ class Prices:
 
 
 class BackendCase(unittest.TestCase):
+    def test_force_chart_refresh_requires_auth_and_routes_only_exact_header(self):
+        from unittest.mock import AsyncMock
+        auth = [(b'authorization', ('Bearer ' + TOKEN).encode())]
+        for query, options in (('view=chart', {}), ('view=chart&history=512&live=1', {'live': True}),
+                               ('view=chart&history=256&live=1', {'live': True, 'history': 256})):
+            self.app.indicators.chart = AsyncMock(return_value={'candles': [], 'candleStatus': 'loading'})
+            self.assertEqual(401, self.request('/v2/dashboard', query, headers=[(b'x-dashboard-refresh', b'1')])[0])
+            self.app.indicators.chart.assert_not_called()
+            self.assertEqual(200, self.request('/v2/dashboard', query, headers=auth + [(b'x-dashboard-refresh', b'1')])[0])
+            self.app.indicators.chart.assert_awaited_once_with(self.main, **options, force=True)
+            for extra in ([(b'x-dashboard-refresh', b'0')], [(b'x-dashboard-refresh', b'1')] * 2):
+                self.app.indicators.chart.reset_mock()
+                self.assertEqual(200, self.request('/v2/dashboard', query, headers=auth + extra)[0])
+                self.app.indicators.chart.assert_awaited_once_with(self.main, **options)
+        self.assertEqual(self.prices.acquisitions, 0)
+        self.assertEqual(self.app.balances.tasks, {})
+
     def test_indicator_view_auth_scope_and_no_prices_or_balances(self):
         from unittest.mock import AsyncMock
         self.app.indicators.get = AsyncMock(return_value={'source': 'binance_spot_closed'})

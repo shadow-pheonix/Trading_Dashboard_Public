@@ -79,7 +79,8 @@ internal fun diagnosticRequestValues(call: Call): Map<DiagnosticField, Long> {
         request.url.queryParameter("view") in setOf("macd", "chart") -> 1L
         else -> 0L
     }
-    return mapOf(DiagnosticField.Endpoint to endpoint, DiagnosticField.Scope to (request.tag(DiagnosticScope::class.java)?.value ?: 0L))
+    return mapOf(DiagnosticField.Endpoint to endpoint, DiagnosticField.Scope to (request.tag(DiagnosticScope::class.java)?.value ?: 0L)) +
+        if (endpoint == 1L && request.header("X-Dashboard-Refresh") == "1") mapOf(DiagnosticField.Forced to 1L) else emptyMap()
 }
 
 internal class DiagnosticHttpListener : EventListener() {

@@ -27,15 +27,11 @@ internal data class ChangelogChange(val category: ChangelogCategory, val descrip
 // package supplies the version; release workflow version numbers are dynamic.
 internal val appChangelog = listOf(
     ChangelogChange(ChangelogCategory.BugFixes,
-        "Home's capital return now includes all models: saved entry capital for open trades plus available capital in flat models."),
-    ChangelogChange(ChangelogCategory.Improvements,
-        "When a flat model enters a trade, its saved entry capital automatically replaces its idle balance without being counted twice."),
+        "Newly captured MACD values replace older saved extended history instead of staying stale after refresh."),
     ChangelogChange(ChangelogCategory.BugFixes,
-        "Chart gestures apply to the latest view state, keeping rapid drag and axis movements consistent between frames."),
-    ChangelogChange(ChangelogCategory.BugFixes,
-        "Recent saved entry arrows and stop-loss lines remain visible during a failed refresh, with a saved-data notice."),
+        "Opening Strategies and tapping Refresh request fresh chart data directly, with chart-specific progress and retry controls."),
     ChangelogChange(ChangelogCategory.Improvements,
-        "Strategy previews show more candle and MACD history on wider screens. Diagnostics include gesture movement and overlay visibility decisions."),
+        "Diagnostics record forced chart requests and the timestamps of captured and extended indicators."),
 )
 
 @Composable

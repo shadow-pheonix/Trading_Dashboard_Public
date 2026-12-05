@@ -57,20 +57,32 @@ internal fun chartCandles(value: MacdSnapshot?, now: Long, cached: Boolean = fal
     value?.candles.orEmpty() + if (formingIsFresh(value,now,cached,failed)) listOf(value!!.formingCandle!!) else emptyList()
 
 internal fun chartModel(value: MacdSnapshot?, id: String, now: Long, cached: Boolean = false, failed: Boolean = false): MacdModel? {
-    val closed = value?.chartModels?.find { it.id == id } ?: value?.models?.find { it.id == id } ?: return null
-    val live = if (formingIsFresh(value,now,cached,failed) && value?.chartMacdStatus == "ok")
-        value.formingModels.find { it.id == id }?.points.orEmpty() else emptyList()
+    val snapshot = value ?: return null
+    val closed = previewMacdModel(snapshot, id) ?: return null
+    val live = if (formingIsFresh(snapshot,now,cached,failed) && snapshot.chartMacdStatus == "ok")
+        snapshot.formingModels.find { it.id == id }?.points.orEmpty() else emptyList()
     return closed.copy(points=closed.points+live)
 }
 
-/** Previews use extended closed history when available; never append provisional MACD. */
-internal fun previewMacdModel(value: MacdSnapshot?, id: String): MacdModel? =
-    value?.chartModels?.find { it.id == id } ?: value?.models?.find { it.id == id }
+/** Choose the newest closed series; retained long history never covers fresher bot values. */
+internal fun previewMacdModel(value: MacdSnapshot?, id: String): MacdModel? {
+    val snapshot = value ?: return null
+    val extended = snapshot.chartModels.find { it.id == id }
+    val captured = snapshot.models.find { it.id == id }
+    if (extended == null) return captured
+    if (captured == null) return extended
+    val capturedTime = captured.points.lastOrNull()?.timestamp ?: 0L
+    val extendedTime = extended.points.lastOrNull()?.timestamp ?: 0L
+    // Retained long history must never cover a newer authoritative bot capture.
+    return if (capturedTime > extendedTime || capturedTime == extendedTime &&
+        snapshot.status == "ok" && snapshot.chartMacdStatus != "ok") captured else extended
+}
 
 internal fun previewMacdIsStale(value: MacdSnapshot?, id: String, now: Long): Boolean {
     val snapshot = value ?: return true
-    val extended = snapshot.chartModels.find { it.id == id } ?: return macdIsStale(snapshot, now)
-    return snapshot.chartMacdStatus != "ok" || extended.points.lastOrNull()?.timestamp !=
+    val selected = previewMacdModel(snapshot, id) ?: return true
+    val status = if (snapshot.chartModels.any { it === selected }) snapshot.chartMacdStatus else snapshot.status
+    return status != "ok" || selected.points.lastOrNull()?.timestamp !=
         now / MACD_INTERVAL * MACD_INTERVAL - MACD_INTERVAL
 }
 

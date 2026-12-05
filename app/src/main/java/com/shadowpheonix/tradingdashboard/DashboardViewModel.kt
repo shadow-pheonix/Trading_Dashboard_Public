@@ -44,6 +44,7 @@ data class DashboardState(
     val macd: MacdSnapshot? = null,
     val macdError: String? = null,
     val macdCached: Boolean = false,
+    val macdRefreshing: Boolean = false,
     val addKeyRequested: Boolean = false,
     val refreshing: Boolean = false,
     val connecting: Boolean = false,
@@ -103,12 +104,23 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
     private var connectionJob: Job? = null
     private var balanceGeneration = 0L
     private var visible = false
-    private val macdSession = MacdSession(viewModelScope, api::macd,
-        onValue = { value -> mutable.update { it.withMacdSnapshot(value) } },
+    private val macdSession = MacdSession(viewModelScope, { api.macd(it) },
+        onValue = { value ->
+            AppDiagnostics.record(DiagnosticEvent.StrategyData, mapOf(
+                DiagnosticField.Scope to diagnosticScope(mutable.value.active?.id.orEmpty()).value,
+                DiagnosticField.CapturedTimestamp to (value.models.firstOrNull()?.points?.lastOrNull()?.timestamp ?: 0L),
+                DiagnosticField.ExtendedTimestamp to (value.chartModels.firstOrNull()?.points?.lastOrNull()?.timestamp ?: 0L),
+                DiagnosticField.Candles to value.candles.size.toLong(),
+                DiagnosticField.Macd to (previewMacdModel(value, "M1")?.points?.size?.toLong() ?: 0L),
+                DiagnosticField.Failed to if (value.chartMacdStatus == "failed") 1L else 0L), throttle = true)
+            mutable.update { it.withMacdSnapshot(value) }
+        },
         onError = { error -> mutable.update { it.copy(macdError = error, macdCached = false) } },
         cache = MacdCacheStore(java.io.File(application.filesDir, "macd-charts")),
         onCached = { value -> mutable.update { it.copy(macd = value, macdError = null, macdCached = true) } },
-        onRefreshing = { mutable.update { it.copy(macdError = null) } })
+        onRefreshing = { mutable.update { it.copy(macdError = null) } },
+        forceFetch = { api.macd(it, force = true) },
+        onFetching = { busy -> mutable.update { it.copy(macdRefreshing = busy) } })
     private val session = ForegroundSession(viewModelScope,
         stream = { api.stream(it, liveQuery.period, liveQuery.model, liveQuery.mode) },
         fetch = { connection, query -> api.fetch(connection, query.period, query.model, query.mode) },

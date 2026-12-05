@@ -94,6 +94,17 @@ The response contains `schemaVersion=2`, `instance`, `generatedAt`,
 `signalPeriod` and 96 ordered `points` of `timestamp`, `macd`, `signal`, `histogram`.
 Point timestamps are candle opening times; only fully closed candles are included.
 
+Opening Strategies, returning to it, resuming the app there, and both refresh
+buttons send one authenticated `X-Dashboard-Refresh: 1` request. It bypasses chart
+freshness and ordinary failure caches, awaits the shared price fetch, then reads
+the latest bot capture. Public seeding waits at most eight seconds before returning
+loading while the shared task continues. Provider 418/429 cooldowns remain binding.
+Normal five-second live polling uses the existing cache; no chart request polls
+wallets or changes a bot. Only a single exact refresh header is accepted after
+authentication. Legacy chart/MACD fallbacks keep the header; older servers may
+ignore it. Strategy refresh progress is separate from the dashboard connection,
+and its button stays available during a reconnect or an in-flight chart request.
+
 When the bot's export is available, `bot_spot_closed` copies its existing MACD
 and signal series from evaluation, without calculating EMA or fetching candles
 in the dashboard. The API reads one `macd_chart` row from the instance's existing
@@ -243,11 +254,16 @@ by one viewer does not cancel other viewers' data. Failures use the existing
 candles/points plus one forming sample for older APKs; both views share the same
 512-slot OHLC cache. There is no idle collector or bot write.
 
-`models` retains the exact 96 captured closed MACD points used by strategy cards.
+`models` retains the exact 96 captured closed MACD points.
 `chartModels` supplies 511 closed chart points; `formingModels` supplies one
 provisional point per model at the partial candle's timestamp. `chartMacdStatus`
 is `ok`, `stale`, `loading` or `failed`. The full-screen chart joins both panels
 by candle time. A missing live MACD leaves a gap instead of a fabricated value.
+Cards and full-screen charts prefer the newest series. A newer captured series,
+or a current capture paired with stale extended history, takes precedence over
+retained extended points. This can temporarily show only the captured 96 MACD
+points while price history remains at 512; invalid long-history reconstruction
+must not freeze the latest bot values or be relabelled as fresh.
 
 The backend recovers EMA states and effective sampled closes from consecutive
 captured MACD values. Finalized exchange closes can differ from the bot's minute

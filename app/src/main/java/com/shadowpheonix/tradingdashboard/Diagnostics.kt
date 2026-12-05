@@ -14,13 +14,14 @@ import java.util.zip.ZipOutputStream
 internal enum class DiagnosticEvent {
     ProcessStarted, ActivityStarted, ActivityStopped, Screen, HttpFinished, HttpFailed,
     StreamOpened, StreamClosed, StreamFailed, InvalidData, AlertBatch,
-    ChartOpened, ChartData, ChartViewport, ChartLayout, AnalyticsView, Crash,
+    ChartOpened, ChartData, ChartViewport, ChartLayout, ChartGesture, ChartOverlays, AnalyticsView, Crash,
 }
 @Serializable
 internal enum class DiagnosticField {
     Version, Sdk, Width, Height, Density, FontScale, Orientation, Page, Model, Scope,
     Endpoint, Status, DurationMs, Code, Count, Candles, Macd, Forming, Cached, Failed,
     Visible, FirstSlot, FirstTimestamp, LastTimestamp, Following, ManualPrice, ManualMacd, Inspecting, Landscape, View, Dropped,
+    Phase, PanX, PanY, Zoom, Pointers, AgeMs, Enabled, Entries, Stops,
 }
 @Serializable
 internal enum class DiagnosticFailure { Network, InvalidData, Security, State, Memory, Other }

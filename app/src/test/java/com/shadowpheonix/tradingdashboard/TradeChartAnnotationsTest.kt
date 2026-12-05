@@ -55,8 +55,8 @@ class TradeChartAnnotationsTest {
         val trades = listOf(trade(),trade("B"),trade().copy(id="c".repeat(24),modelId="M2"),
             trade().copy(id="d".repeat(24),modelId="M3",side="SHORT"))
         val value=snapshot().copy(tradeAnnotations=trades)
-        assertEquals(trades,visibleTradeAnnotations(value,BTC_CHART_ID,now,false,false))
-        assertEquals(2,visibleTradeAnnotations(value,"M1",now,false,false).size)
+        assertEquals(trades,visibleTradeAnnotations(value,BTC_CHART_ID,now,false))
+        assertEquals(2,visibleTradeAnnotations(value,"M1",now,false).size)
         val markers=entryChartMarkers(trades,times)
         assertEquals(3,markers.size)
         assertEquals(setOf("M1","M2","M3"),markers.map { it.trades.first().modelId }.toSet())
@@ -65,8 +65,7 @@ class TradeChartAnnotationsTest {
         assertEquals("M1 LONG A/B 80,120",entryAnnotationLabel(m1,includeModel=true))
         val stops=stopAnnotationLabel(trades,includeModel=true)
         assertEquals("M1 A/B · M2 A · M3 A SL 79,640",stops)
-        assertTrue(visibleTradeAnnotations(value,BTC_CHART_ID,now,true,false).isEmpty())
-        assertTrue(visibleTradeAnnotations(value,BTC_CHART_ID,now,false,true).isEmpty())
+        assertTrue(visibleTradeAnnotations(value,BTC_CHART_ID,now,true).isEmpty())
     }
 
     @Test fun stopAxisShowsOneAveragePerModelWithoutChangingWalletStops() {
@@ -88,15 +87,26 @@ class TradeChartAnnotationsTest {
         assertEquals("79,010.25",tradePrice(stopAxisPrices(listOf(a,b.copy(stopPrice=79020.5))).single()))
     }
 
-    @Test fun oldOfflineAndFailedRefreshMetadataCannotShowActiveStops() {
+    @Test fun oldOfflineAndFutureMetadataCannotShowActiveStops() {
         val value=snapshot()
-        assertEquals(listOf(trade()),visibleTradeAnnotations(value,"M1",now,false,false))
-        assertTrue(visibleTradeAnnotations(value,"M2",now,false,false).isEmpty())
-        assertTrue(visibleTradeAnnotations(value,"M1",now,true,false).isEmpty())
-        assertTrue(visibleTradeAnnotations(value,"M1",now,false,true).isEmpty())
-        assertTrue(visibleTradeAnnotations(value,"M1",now+90_001,false,false).isEmpty())
-        assertTrue(visibleTradeAnnotations(value,"M1",now-1,false,false).isEmpty())
+        assertEquals(listOf(trade()),visibleTradeAnnotations(value,"M1",now,false))
+        assertTrue(visibleTradeAnnotations(value,"M2",now,false).isEmpty())
+        assertTrue(visibleTradeAnnotations(value,"M1",now,true).isEmpty())
+        assertTrue(visibleTradeAnnotations(value,"M1",now+90_001,false).isEmpty())
+        assertTrue(visibleTradeAnnotations(value,"M1",now-1,false).isEmpty())
         assertTrue(value.withoutTradeAnnotations().tradeAnnotations.isEmpty())
+    }
+
+    @Test fun aFailedRefreshRetainsRecentOnlineStopsWithoutExtendingTheirExpiry() {
+        val accepted = snapshot()
+        val state = DashboardState(macd = accepted, now = now + 30_000, macdError = "Refresh failed")
+        assertEquals(listOf(trade()), visibleTradeAnnotations(state.macd, "M1", state.now, state.macdCached))
+        assertEquals(listOf(trade()), visibleTradeAnnotations(accepted, "M1", now + 90_000, false))
+        assertTrue(visibleTradeAnnotations(accepted, "M1", now + 90_001, false).isEmpty())
+        assertTrue(visibleTradeAnnotations(accepted, "M1", now, true).isEmpty())
+        val closed = accepted.copy(tradeAnnotations = emptyList(), generatedAt = now + 1000, annotationSampledAt = now + 1000)
+        assertTrue(visibleTradeAnnotations(closed, "M1", now + 1000, false).isEmpty())
+        assertTrue(visibleTradeAnnotations(accepted.withoutTradeAnnotations(), "M1", now, false).isEmpty())
     }
 
     @Test fun nearbyPriceBadgesAndEntryTagsStayReadableWithoutChangingPriceOrTime() {

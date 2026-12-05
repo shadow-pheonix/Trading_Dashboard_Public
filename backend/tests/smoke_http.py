@@ -67,10 +67,11 @@ def main():
             str(store.path), str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             base = f'http://127.0.0.1:{port}'
-            def call(path, auth=True, method='GET', margin=False):
+            def call(path, auth=True, method='GET', margin=False, capital=False):
                 request = urllib.request.Request(base + path, method=method,
                     headers=({'Authorization': 'Bearer ' + token} if auth else {}) |
-                            ({'X-Dashboard-Margin': '1'} if margin else {}))
+                            ({'X-Dashboard-Margin': '1'} if margin else {}) |
+                            ({'X-Dashboard-Capital': 'all_models'} if capital else {}))
                 try:
                     with urllib.request.urlopen(request, timeout=5) as response:
                         return response.status, json.load(response)
@@ -164,6 +165,11 @@ def main():
             assert body['normalizedEquity']['historySource'] == 'edge_csv'
             assert body['normalizedEquity']['walletScope'] == 'all'
             assert abs(body['normalizedEquity']['openEstimate']['returnPct'] - 20 / 180 * 100) < 1e-6
+            capital_status, all_capital = call('/v2/dashboard?period=All&model=all', capital=True)
+            assert capital_status == 200
+            assert all_capital['openPerformance']['entryEquityBasis'] == 'all_model_capital'
+            assert all_capital['openPerformance']['entryEquityUsd'] == 1100
+            assert abs(all_capital['openPerformance']['entryEquityReturnPct'] - 20 / 1100 * 100) < 1e-9
             status, ytd = call('/v2/dashboard?period=YTD&model=all')
             assert status == 200 and ytd['period'] == 'YTD'
             assert ytd['normalizedEquity']['historySource'] == 'edge_csv'
@@ -184,7 +190,8 @@ def main():
 
             for mode in ['real','edge']:
                 with connect(f'ws://127.0.0.1:{port}/v2/live?period=All&model=all&mode={mode}',
-                             proxy=None, open_timeout=3, additional_headers={'Authorization': 'Bearer ' + token}) as stream:
+                             proxy=None, open_timeout=3, additional_headers={'Authorization': 'Bearer ' + token,
+                                 'X-Dashboard-Capital':'all_models'}) as stream:
                     body = json.loads(stream.recv(timeout=5))
                     assert body['schemaVersion'] == 2 and body['historyMode'] == mode
                     assert (body['btcTicker'] is not None) == (mode == 'real')
@@ -201,10 +208,11 @@ def main():
                         assert abs(body['normalizedEquity']['points'][-1]['equity'] - 10049.76) < 1e-6
                         assert abs(body['normalizedEquity']['openEstimate']['returnPct'] - 20 / 180 * 100) < 1e-6
                     if mode == 'real':
-                        assert body['openPerformance']['entryEquityUsd'] == 1000
-                        assert abs(body['openPerformance']['entryEquityReturnPct'] - 20 / 1000 * 100) < 1e-6
-                        assert not body['openPerformance']['usesIdleBalances']
-                        assert body['openPerformance']['idleBalanceSampledAt'] is None
+                        assert body['openPerformance']['entryEquityUsd'] == 1100
+                        assert abs(body['openPerformance']['entryEquityReturnPct'] - 20 / 1100 * 100) < 1e-6
+                        assert body['openPerformance']['entryEquityBasis'] == 'all_model_capital'
+                        assert body['openPerformance']['usesIdleBalances']
+                        assert body['openPerformance']['idleBalanceSampledAt'] is not None
                     assert all(t['accountId'] in ['M1','M2','M3'] for t in body['trades'])
                     stream.send('unexpected command')
                     try:

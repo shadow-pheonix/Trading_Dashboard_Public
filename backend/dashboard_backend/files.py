@@ -63,13 +63,16 @@ def entry_margin(trade, account, opened, samples, now):
         return None
 
 
-def open_performance(pnl, capital, uses_idle=False, idle_sampled_at=None):
+def open_performance(pnl, capital, uses_idle=False, idle_sampled_at=None, all_model_capital=False):
     invested, equity = capital
-    return {"investedUsd": invested, "entryEquityUsd": equity,
+    result = {"investedUsd": invested, "entryEquityUsd": equity,
             "investedReturnPct": pnl / invested * 100 if pnl is not None and invested is not None and invested > 0 else None,
             "entryEquityReturnPct": pnl / equity * 100 if pnl is not None and equity is not None and equity > 0 else None,
             "usesIdleBalances": uses_idle, "idleBalanceSampledAt": idle_sampled_at if equity is not None else None,
             "investedBasis": "entry_margin"}
+    if all_model_capital:
+        result['entryEquityBasis'] = 'all_model_capital'
+    return result
 
 
 def equity_open_estimate(samples, now):
@@ -413,7 +416,7 @@ class BotFiles:
             return None, None  # Never substitute regular trade CSVs or another instance.
 
     def build(self, instance, period, selected, prices, now, mode="real", version=1, idle_balances=None, clock=None,
-              shared_chart=False, chart_instance=None, chart_balances=None):
+              shared_chart=False, chart_instance=None, chart_balances=None, all_model_capital=False):
         with self.lock:
             def analytics(rows=None, estimate=None):
                 if version != 2:
@@ -439,6 +442,7 @@ class BotFiles:
                 raise InvalidData()
             accounts, positions, histories, state_times, price_times, strategies = [], [], {}, [], [], []
             invested, entry_equities = [], []
+            uses_idle, idle_times = False, []
             equity_samples = []
             complete = True
             for account in instance.accounts:
@@ -479,6 +483,7 @@ class BotFiles:
                     if version == 2 and opened is not None:
                         entry_equity = positive_optional(trade.get("entry_capital"))
                 elif version == 2:
+                    uses_idle = uses_idle or all_model_capital
                     sample = (idle_balances or {}).get('accounts', {}).get(account.id)
                     attempted = (idle_balances or {}).get('attemptedAt')
                     # A balance fetched before this saved flat state could still include
@@ -487,10 +492,11 @@ class BotFiles:
                         idle_equity = number(sample['equity'])
                         if idle_equity >= 0:
                             entry_equity = idle_equity
-                # Home reports historical capital of open trades only. A confirmed
-                # flat wallet cannot hide/dilute it. Invalid states already reject
-                # the snapshot; keep idle cash only in the separate chart estimate.
-                if trade is not None:
+                            idle_times.append(sample['sampledAt'])
+                # Updated clients request all models: saved capital for open legs
+                # plus valid idle cash for flat legs. Legacy clients keep their
+                # active-only basis; the separate chart estimate is unchanged.
+                if trade is not None or all_model_capital:
                     entry_equities.append(entry_equity)
                 if version == 2:
                     # Legacy direct-reader estimate; the authenticated app uses
@@ -513,12 +519,15 @@ class BotFiles:
                                   complete, state_times, price_times, now, mode, version,
                                   capital=(complete_sum(invested), complete_sum(entry_equities)),
                                   btc_ticker=btc_ticker,
+                                  uses_idle=uses_idle,
+                                  idle_sampled_at=min(idle_times) if all_model_capital and idle_times else None,
+                                  all_model_capital=all_model_capital,
                                   edge_analytics=analytics(estimate=equity_open_estimate(equity_samples, now)))
 
     @staticmethod
     def summarize(instance, period, selected, histories, accounts, positions, strategies,
                   complete, state_times, price_times, now, mode, version=1, capital=(None, None), btc_ticker=None,
-                  uses_idle=False, idle_sampled_at=None, edge_analytics=(None, None)):
+                  uses_idle=False, idle_sampled_at=None, edge_analytics=(None, None), all_model_capital=False):
         chosen_count = sum(selected == "all" or selected == (a.strategy if version == 2 else a.id)
                            for a in instance.accounts)
         if version == 2:
@@ -561,7 +570,7 @@ class BotFiles:
             result['portfolioAvailable'] = instance.id == 'main'
             result['normalizedEquity'], result['edgeDrawdowns'] = edge_analytics
             result['realDrawdowns'] = None  # Legacy field; never mislabel Edge history as real trades.
-            result["openPerformance"] = open_performance(upnl, capital, uses_idle, idle_sampled_at) if mode == "real" else None
+            result["openPerformance"] = open_performance(upnl, capital, uses_idle, idle_sampled_at, all_model_capital) if mode == "real" else None
             result["btcTicker"] = btc_ticker if mode == "real" else None
             return validate_v2(result, instance.label)
         return snapshot(result, [a.id for a in instance.accounts], instance.label)

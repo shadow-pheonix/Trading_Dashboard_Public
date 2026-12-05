@@ -380,8 +380,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.strategyItems(state: 
                 Spacer(Modifier.width(8.dp))
                 Icon(Icons.Outlined.OpenInFull, contentDescription = null, tint = Blue, modifier = Modifier.size(17.dp))
             }
-            MacdChart(state.macd?.models?.find { it.id == model },
-                stale = state.macdError != null || macdIsStale(state.macd, state.now),
+            MacdChart(previewMacdModel(state.macd, model),
+                stale = state.macdError != null || previewMacdIsStale(state.macd, model, state.now),
                 loading = state.macd == null && state.macdError == null || state.macd?.status == "loading")
         }
     }
@@ -873,7 +873,7 @@ internal fun PortfolioOverviewCard(state: DashboardState) {
                                 Text(percent(item.percentage), style = Numeric, fontSize = (numberSize.value / 2).sp,
                                     fontWeight = FontWeight.SemiBold, color = tone(item.percentage))
                                 Text(item.label, color = Muted, fontSize = 11.sp)
-                                Text(item.usd?.let { money(it) } ?: "Entry amount unavailable", color = Muted, fontSize = 10.sp)
+                                Text(item.usd?.let { money(it) } ?: item.missingAmountLabel, color = Muted, fontSize = 10.sp)
                             }
                         }
                     }

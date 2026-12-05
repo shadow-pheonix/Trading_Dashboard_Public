@@ -10,6 +10,13 @@ data class PortfolioSnapshot(val schemaVersion: Int, val generatedAt: Long, val 
 data class PortfolioTotals(val equity: Double?, val originalEquity: Double?, val unrealizedPnl: Double?,
     val openPositions: Int?, val returnPct: Double?)
 
+/** Total equity already includes open P&L; never add unrealizedPnl again. */
+fun portfolioTotalPnl(totals: PortfolioTotals): Double? {
+    val equity = totals.equity?.takeIf { it.isFinite() } ?: return null
+    val original = totals.originalEquity?.takeIf { it.isFinite() && it > 0 } ?: return null
+    return (equity - original).takeIf { it.isFinite() }
+}
+
 @Serializable
 data class PortfolioInstance(val id: String, val label: String, val status: String,
     val dashboard: DashboardSnapshot?, val balances: BalanceSnapshot?)
@@ -18,7 +25,7 @@ fun portfolioAvailable(state: DashboardState): Boolean =
     state.active != null && (state.liveSnapshot ?: state.snapshot)?.portfolioAvailable == true
 
 fun portfolioRequest(connection: Connection) = dashboardRequest(connection, "All", "all").let { request ->
-    request.newBuilder().removeHeader("X-Dashboard-Margin")
+    request.newBuilder().removeHeader("X-Dashboard-Margin").removeHeader("X-Dashboard-Capital")
         .url(request.url.newBuilder().query("view=portfolio").build()).build()
 }
 

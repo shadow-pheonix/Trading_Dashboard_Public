@@ -32,7 +32,9 @@ class CandleChartTest {
     }
 
     @Test fun previewDensityAndFlatPriceRangesRemainReadable() {
-        assertEquals(60, previewCandleCount(300f)); assertEquals(96, previewCandleCount(900f))
+        assertEquals(60, previewCandleCount(300f)); assertEquals(180, previewCandleCount(900f))
+        assertEquals(220, previewCandleCount(1100f))
+        assertEquals(512, previewCandleCount(4000f))
         assertEquals(1, previewCandleCount(0f))
         val range = priceRange(listOf(PriceCandle(last, 100.0, 100.0, 100.0, 100.0)))
         assertTrue(range.high > range.low)

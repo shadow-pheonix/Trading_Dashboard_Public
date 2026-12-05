@@ -7,6 +7,26 @@ import java.nio.file.Files
 import java.util.zip.ZipFile
 
 class DiagnosticsTest {
+    @Test fun gestureAndOverlayDiagnosticsExportOnlyNumericDecisions() = inDirectory { dir ->
+        val store = DiagnosticStore(dir) { 100000 }
+        store.append(DiagnosticRecord(99000, DiagnosticEvent.ChartGesture, mapOf(
+            DiagnosticField.Phase to 1, DiagnosticField.PanX to 12000, DiagnosticField.PanY to -2000,
+            DiagnosticField.Zoom to 1000000, DiagnosticField.Pointers to 1, DiagnosticField.Count to 24)))
+        store.append(DiagnosticRecord(99001, DiagnosticEvent.ChartOverlays, mapOf(
+            DiagnosticField.Enabled to 1, DiagnosticField.Count to 2, DiagnosticField.Visible to 2,
+            DiagnosticField.Entries to 0, DiagnosticField.Stops to 1, DiagnosticField.AgeMs to 5000)))
+        val zip = File(dir, "export.zip")
+        store.export(zip, emptyMap())
+        ZipFile(zip).use { archive ->
+            val contents = archive.getInputStream(archive.getEntry("events.jsonl")).bufferedReader().readText()
+            assertTrue(contents.contains("ChartGesture"))
+            assertTrue(contents.contains("ChartOverlays"))
+            assertFalse(contents.contains("entryPrice"))
+            assertFalse(contents.contains("stopPrice"))
+        }
+        assertEquals(2, store.records().size)
+    }
+
     private fun inDirectory(test: (File) -> Unit) {
         val directory = Files.createTempDirectory("diagnostics-test").toFile()
         try { test(directory) } finally { directory.deleteRecursively() }

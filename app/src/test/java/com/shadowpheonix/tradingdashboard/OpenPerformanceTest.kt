@@ -49,6 +49,40 @@ class OpenPerformanceTest {
         assertEquals(20.0, idle.entryEquityReturnPct!!, 0.0)
     }
 
+    @Test fun verifiedAllModelCapitalIsShownWithIdleCashAndRemainsShownAfterAllModelsEnter() {
+        val mixed = OpenPerformance(1000.0, 9000.0, 6.0, 60.0/9000*100,
+            usesIdleBalances = true, idleBalanceSampledAt = time,
+            investedBasis = "entry_margin", entryEquityBasis = "all_model_capital")
+        validateSnapshot(snapshot().copy(openPerformance = mixed), "All", "all")
+        val allOpen = mixed.copy(entryEquityUsd = 9600.0, entryEquityReturnPct = 60.0/9600*100,
+            usesIdleBalances = false, idleBalanceSampledAt = null)
+        validateSnapshot(snapshot().copy(openPerformance = allOpen), "All", "all")
+        for (value in listOf(mixed, allOpen)) {
+            val capital = entryReturns(value)[1]
+            assertEquals("On all-model capital", capital.label)
+            assertEquals(value.entryEquityUsd, capital.usd)
+            assertEquals(value.entryEquityReturnPct, capital.percentage)
+            val encoded = dashboardJson.encodeToString(snapshot().copy(openPerformance = value))
+            assertEquals(value, dashboardJson.decodeFromString<DashboardSnapshot>(encoded).openPerformance)
+        }
+        val missing = entryReturns(mixed.copy(entryEquityUsd = null, entryEquityReturnPct = null,
+            idleBalanceSampledAt = null))[1]
+        assertNull(missing.percentage)
+        assertEquals("Capital amount unavailable", missing.missingAmountLabel)
+        val invalid = mixed.copy(entryEquityBasis = "current_total_equity")
+        assertThrows(DashboardError::class.java) { validateSnapshot(snapshot().copy(openPerformance = invalid), "All", "all") }
+    }
+
+    @Test fun allModelCapitalDemandIsOnlyAddedToForegroundRealDashboardRequests() {
+        val connection = Connection("a", "Main", DASHBOARD_URL, "synthetic-key-" + "x".repeat(32))
+        assertEquals("all_models", dashboardRequest(connection, "All", "all").header("X-Dashboard-Capital"))
+        assertEquals("all_models", dashboardStreamRequest(connection, "All", "all").header("X-Dashboard-Capital"))
+        val other = listOf(dashboardRequest(connection, "All", "all", "edge"),
+            dashboardStreamRequest(connection, "All", "all", "edge"), balanceRequest(connection),
+            macdRequest(connection), liveChartRequest(connection), alertRequest(connection, 0), portfolioRequest(connection))
+        other.forEach { assertNull(it.header("X-Dashboard-Capital")) }
+    }
+
     @Test fun unknownMarginBasisIsRejected() {
         val bad = snapshot().copy(openPerformance = OpenPerformance(1000.0, 3000.0, 6.0, 2.0, investedBasis = "effective_leverage"))
         assertThrows(DashboardError::class.java) { validateSnapshot(bad, "All", "all") }

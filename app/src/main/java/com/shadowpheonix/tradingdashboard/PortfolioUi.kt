@@ -70,8 +70,15 @@ internal fun PortfolioScreen(connection: Connection, onBack: () -> Unit) {
                         Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Total equity", color = colors.onSurfaceVariant)
                             Text(money(portfolio.totals.equity), fontSize = 30.sp, fontWeight = FontWeight.Bold)
-                            portfolio.totals.returnPct?.let { Text(String.format(Locale.US, "%+.1f%% on original equity", it),
-                                color = if (it < 0) colors.error else colors.secondary) }
+                            val totalPnl = portfolioTotalPnl(portfolio.totals)
+                            if (totalPnl != null) {
+                                val percentage = portfolio.totals.returnPct?.let {
+                                    String.format(Locale.US, " (%+.1f%%)", it)
+                                }.orEmpty()
+                                Text(money(totalPnl, true) + percentage,
+                                    color = if (totalPnl < 0) colors.error else colors.secondary)
+                                Text("P&L on original equity", color = colors.onSurfaceVariant, fontSize = 11.sp)
+                            } else Text("P&L on original equity unavailable", color = colors.onSurfaceVariant, fontSize = 11.sp)
                             HorizontalDivider(Modifier.padding(vertical = 4.dp))
                             Text("Open P&L", color = colors.onSurfaceVariant)
                             Text(money(portfolio.totals.unrealizedPnl, true), fontSize = 28.sp, fontWeight = FontWeight.Bold,

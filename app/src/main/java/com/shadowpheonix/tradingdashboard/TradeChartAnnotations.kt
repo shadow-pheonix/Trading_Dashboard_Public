@@ -29,8 +29,10 @@ internal fun MacdSnapshot.withoutTradeAnnotations() = copy(tradeAnnotations = em
     annotationStatus = null, annotationSampledAt = null)
 
 internal fun visibleTradeAnnotations(value: MacdSnapshot?, modelId: String, now: Long,
-    cached: Boolean, refreshFailed: Boolean): List<ChartTradeAnnotation> {
-    if (value == null || cached || refreshFailed || value.annotationStatus !in setOf("ok", "partial")) return emptyList()
+    cached: Boolean): List<ChartTradeAnnotation> {
+    // A transport/indicator error does not erase the accepted online sample.
+    // The original timestamp still expires it; disk caches never contain stops.
+    if (value == null || cached || value.annotationStatus !in setOf("ok", "partial")) return emptyList()
     val sampled = value.annotationSampledAt ?: return emptyList()
     if (now < sampled || now - sampled > 90_000) return emptyList()
     return value.tradeAnnotations.filter { modelId == BTC_CHART_ID || it.modelId == modelId }

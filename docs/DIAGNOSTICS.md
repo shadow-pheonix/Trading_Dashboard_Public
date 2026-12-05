@@ -12,7 +12,14 @@ The ZIP contains `summary.json`, `events.jsonl` and `README.txt`. It includes ap
 version, Android SDK, display dimensions/density/font scale, lifecycle events,
 screen and chart selections, request durations/status codes, connection changes,
 validation failures, candle/MACD counts, forming/cache state and sampled viewport
-changes. Chart gestures are sampled at most once per second. Export includes
+changes (at most once per second). Each plot touch also records start and release
+or cancellation, duration, pointer/event counts, total movement and zoom, and the
+current viewport. Movement is a fraction of plot width/height scaled by 1,000,000;
+zoom uses the same scale. Phase 0 means start, 1 release, 2 cancellation. These
+raw totals include motion before the gesture threshold and inspection drags.
+Overlay events record enabled/cache/failure state, metadata age and counts of
+received, eligible and geometrically visible arrows/stop rays, without prices.
+Export includes
 only the last 24 hours, at most 2,000 events; two rolling private files are limited
 to 128 KiB each, with a separate bounded crash record. Older on-disk records may
 remain until rotation or Clear, but are excluded from exports.

@@ -33,6 +33,9 @@ private fun macdNumber(value: Double): String = NumberFormat.getNumberInstance(L
 private fun candleLabel(stamp: Long): String = DateTimeFormatter.ofPattern("dd MMM HH:mm")
     .withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(stamp))
 
+internal fun previewMacdPoints(model: MacdModel, plotWidthDp: Float): List<MacdPoint> =
+    model.points.takeLast(maxOf(96, previewCandleCount(plotWidthDp)))
+
 @Composable
 fun MacdChart(model: MacdModel?, stale: Boolean, loading: Boolean) {
     val colors = MaterialTheme.colorScheme
@@ -41,9 +44,11 @@ fun MacdChart(model: MacdModel?, stale: Boolean, loading: Boolean) {
             color = colors.onSurfaceVariant, fontSize = 12.sp)
         return
     }
-    val points = model.points
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val points = previewMacdPoints(model, maxWidth.value)
     var selectedTime by remember(model.id) { mutableStateOf<Long?>(null) }
-    val selected = points.indexOfFirst { it.timestamp == selectedTime }.takeIf { it >= 0 } ?: points.lastIndex
+    val selectedIndex = points.indexOfFirst { it.timestamp == selectedTime }.takeIf { it >= 0 }
+    val selected = selectedIndex ?: points.lastIndex
     val point = points[selected]
     val macdColor = colors.primary
     val signalColor = colors.secondary
@@ -54,6 +59,7 @@ fun MacdChart(model: MacdModel?, stale: Boolean, loading: Boolean) {
     val low = allValues.min(); val high = allValues.max()
     val padding = maxOf((high - low) * 0.12, 1.0)
     val minimum = low - padding; val maximum = high + padding
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         listOf(Triple("MACD", point.macd, macdColor), Triple("Signal EMA", point.signal, signalColor),
             Triple("Histogram", point.histogram, if (point.histogram >= 0) positive else negative)).forEach { (label, value, color) ->
@@ -76,7 +82,7 @@ fun MacdChart(model: MacdModel?, stale: Boolean, loading: Boolean) {
                 selectedTime = points[(change.position.x / size.width * points.lastIndex).roundToInt().coerceIn(points.indices)].timestamp
             }
         }) {
-        fun x(i: Int) = size.width * i / points.lastIndex
+        fun x(i: Int) = if (points.size == 1) size.width / 2 else size.width * i / points.lastIndex
         fun y(value: Double) = (size.height * (maximum - value) / (maximum - minimum)).toFloat()
         for (i in 0..4) {
             val lineY = size.height * i / 4
@@ -106,6 +112,8 @@ fun MacdChart(model: MacdModel?, stale: Boolean, loading: Boolean) {
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         Text("Tap or drag to inspect", color = colors.onSurfaceVariant, fontSize = 11.sp)
-        Text(if (selectedTime == null) "Latest closed candle" else candleLabel(point.timestamp), color = colors.onSurfaceVariant, fontSize = 11.sp)
+        Text(if (selectedIndex == null) "Latest closed candle" else candleLabel(point.timestamp), color = colors.onSurfaceVariant, fontSize = 11.sp)
+    }
+    }
     }
 }

@@ -44,4 +44,29 @@ class PortfolioTest {
         validatePortfolio(partial)
         assertThrows(DashboardError::class.java) { validatePortfolio(partial.copy(totals = partial.totals.copy(equity = 0.0))) }
     }
+
+    @Test fun totalPnlUsesOriginalInvestmentAndNeverAddsOpenPnlAgain() {
+        val totals = PortfolioTotals(6000.0, 3000.0, 1000.0, 2, 100.0)
+        assertEquals(3000.0, portfolioTotalPnl(totals)!!, 0.0)
+        assertEquals(3000.0, portfolioTotalPnl(totals.copy(unrealizedPnl = -500.0))!!, 0.0)
+        assertEquals(3000.0, portfolioTotalPnl(totals.copy(unrealizedPnl = null))!!, 0.0)
+        assertEquals(-500.0, portfolioTotalPnl(totals.copy(equity = 2500.0))!!, 0.0)
+        assertEquals(0.0, portfolioTotalPnl(totals.copy(equity = 3000.0))!!, 0.0)
+    }
+
+    @Test fun totalPnlUsesOnlyTheInstancesAlreadyIncludedInPortfolioTotals() {
+        val filtered = portfolio().copy(instances = listOf(entry("main", 3000.0), entry("second", 2000.0)),
+            totals = PortfolioTotals(5000.0, 2000.0, 0.0, 0, 150.0))
+        validatePortfolio(filtered)
+        assertEquals(3000.0, portfolioTotalPnl(filtered.totals)!!, 0.0)
+    }
+
+    @Test fun unavailableOrInvalidOriginalEquityNeverCreatesZeroOrGuessedProfit() {
+        val totals = portfolio().totals
+        for (missing in listOf(totals.copy(equity = null), totals.copy(originalEquity = null),
+            totals.copy(originalEquity = 0.0), totals.copy(originalEquity = -1.0),
+            totals.copy(equity = Double.NaN), totals.copy(originalEquity = Double.POSITIVE_INFINITY))) {
+            assertNull(portfolioTotalPnl(missing))
+        }
+    }
 }

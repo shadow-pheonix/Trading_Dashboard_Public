@@ -19,6 +19,26 @@ class LiveChartTest {
             formingModels=history.map { it.copy(points=listOf(MacdPoint(current,1.0,0.5,0.5))) },chartMacdStatus="ok")
     }
 
+    @Test fun tabletPreviewsUseExtendedClosedMacdAtTheAvailableWidth() {
+        val snapshot = value()
+        for (id in listOf("M1", "M2", "M3")) {
+            val preview = previewMacdModel(snapshot, id)!!
+            assertEquals(511, preview.points.size)
+            assertEquals(current - MACD_INTERVAL, preview.points.last().timestamp)
+            assertEquals(96, previewMacdPoints(preview, 300f).size)
+            assertEquals(220, previewMacdPoints(preview, 1100f).size)
+            assertEquals(511, previewMacdPoints(preview, 4000f).size)
+            assertFalse(previewMacdIsStale(snapshot, id, now))
+            assertTrue(previewMacdIsStale(snapshot.copy(chartMacdStatus = "stale"), id, now))
+            assertTrue(previewMacdIsStale(snapshot, id, now + MACD_INTERVAL))
+            val legacy = snapshot.copy(chartModels = emptyList())
+            assertEquals(96, previewMacdModel(legacy, id)!!.points.size)
+            assertFalse(previewMacdIsStale(legacy, id, now))
+        }
+        assertNull(previewMacdModel(null, "M1"))
+        assertTrue(previewMacdIsStale(null, "M1", now))
+    }
+
     @Test fun legacy256PayloadsRemainValidAndRequestFallbackKeepsLiveData() {
         val old = value(window = 256)
         validateMacd(old)
@@ -190,7 +210,7 @@ class LiveChartTest {
             validateMacd(response)
             state=state.withMacdSnapshot(response,receivedAt=sampledAt+50)
             val candles=chartCandles(state.macd,state.now,state.macdCached,state.macdError!=null)
-            val stops=visibleTradeAnnotations(state.macd,"M1",state.now,state.macdCached,state.macdError!=null)
+            val stops=visibleTradeAnnotations(state.macd,"M1",state.now,state.macdCached)
             assertEquals("Fresh response must not lose the forming candle before the next tick",512,candles.size)
             assertEquals(listOf(trade),stops)
             assertEquals(512,chartModel(state.macd,"M1",state.now)!!.points.size)
@@ -231,7 +251,7 @@ class LiveChartTest {
         val times=chartCandles(received.macd,received.now).map { it.timestamp }
         assertEquals(512,times.size);assertEquals(boundary,times.last())
         assertEquals(times,chartModel(received.macd,"M1",received.now)!!.points.map { it.timestamp })
-        val trades=visibleTradeAnnotations(received.macd,"M1",received.now,false,false)
+        val trades=visibleTradeAnnotations(received.macd,"M1",received.now,false)
         assertEquals(listOf(trade),trades)
         assertEquals(511,entryChartMarkers(trades,times).single().index)
         val first=old.candles.first().timestamp
@@ -265,7 +285,7 @@ class LiveChartTest {
             assertEquals(1,loads)
             assertEquals(online,state.macd)
             assertEquals(512,chartCandles(state.macd,now,state.macdCached).size)
-            assertEquals(listOf(trade),visibleTradeAnnotations(state.macd,"M1",now,state.macdCached,false))
+            assertEquals(listOf(trade),visibleTradeAnnotations(state.macd,"M1",now,state.macdCached))
             gate.complete(Unit);repeat(20){yield()}
             session.close();session.select(connection,true);repeat(20){yield()}
             assertEquals(2,loads) // A new foreground session still loads the safe disk copy.

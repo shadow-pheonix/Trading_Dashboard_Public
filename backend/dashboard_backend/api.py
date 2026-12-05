@@ -19,6 +19,10 @@ def margin_requested(scope):
     return [v for k, v in scope.get('headers', []) if k.lower() == b'x-dashboard-margin'] == [b'1']
 
 
+def all_model_capital_requested(scope):
+    return [v for k, v in scope.get('headers', []) if k.lower() == b'x-dashboard-capital'] == [b'all_models']
+
+
 class Limits:
     """Single-worker, bounded sliding windows. Forwarded IP headers are untrusted."""
     def __init__(self, clock=time.monotonic):
@@ -183,7 +187,7 @@ class Application:
         if symbols:
             await self.subscribe(symbols)
         try:
-            if version == 2 and mode == 'real' and margin_requested(scope):
+            if version == 2 and mode == 'real' and (margin_requested(scope) or all_model_capital_requested(scope)):
                 await self.balances.get(instance)
                 if await asyncio.to_thread(self.store.authenticate, token) != instance.id:
                     return 401, {"error": "Access denied."}
@@ -196,6 +200,8 @@ class Application:
             options = {"version": 2, "idle_balances": self.balances.peek(instance), "clock": self.clock} if version == 2 else {}
             if version == 2:
                 options.update(self.chart_options())
+                if all_model_capital_requested(scope):
+                    options['all_model_capital'] = True
             value = await asyncio.to_thread(self.files.build, *args, **options)
         finally:
             if symbols:
@@ -307,7 +313,7 @@ class Application:
                 if await asyncio.to_thread(self.store.authenticate, token) != instance.id:
                     await send({"type": "websocket.close", "code": 1008})
                     return
-                if version == 2 and mode == 'real' and not alerts and margin_requested(scope):
+                if version == 2 and mode == 'real' and not alerts and (margin_requested(scope) or all_model_capital_requested(scope)):
                     await self.balances.get(instance)
                     if receiver.done():
                         return
@@ -324,6 +330,8 @@ class Application:
                 options = {"version": 2, "idle_balances": self.balances.peek(instance), "clock": self.clock} if version == 2 else {}
                 if version == 2:
                     options.update(self.chart_options())
+                    if all_model_capital_requested(scope):
+                        options['all_model_capital'] = True
                 value = (await asyncio.to_thread(self.alerts.read, instance, self.clock(), cursor) if alerts
                          else await asyncio.to_thread(self.files.build, *args, **options))
                 if value is None:

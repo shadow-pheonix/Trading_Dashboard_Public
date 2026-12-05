@@ -4,6 +4,54 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ChartViewportTest {
+    @Test fun consecutiveInputsUseLatestWindowEvenBeforeAnotherRender() {
+        val times = (0..511).map { 1800000000000L + it * MACD_INTERVAL }
+        val rendered = ChartWindow().viewport(times, 180.0)
+        var window = ChartWindow()
+        // Both callbacks can arrive while the UI still displays `rendered`.
+        for (dx in listOf(24.0, -6.0)) window = window.updated(times, 180.0, keepFollowing = false) {
+            it.transform(times.size, 1.0, dx / 2400.0, 0.5)
+        }
+        val actual = window.viewport(times, 180.0)
+        assertEquals(rendered.first - 18.0 / 2400.0 * rendered.count, actual.first, 0.000001)
+        assertEquals(180.0, actual.count, 0.0)
+        assertFalse(window.following)
+        // The old absolute-snapshot callback sends the last delta against the old
+        // render, moving in the opposite direction instead of applying the net drag.
+        val stale = rendered.transform(times.size, 1.0, -6.0 / 2400.0, 0.5)
+        assertTrue(stale.first > rendered.first)
+        assertTrue(actual.first < rendered.first)
+    }
+
+    @Test fun inputBatchesAndSeparateFramesGiveTheSameTimeWindow() {
+        val times = (0..511).map { 1800000000000L + it * MACD_INTERVAL }
+        var window = ChartWindow()
+        var sequential = window.viewport(times, 180.0)
+        repeat(120) { event ->
+            val zoom = if (event % 2 == 0) 1.01 else 1.0 / 1.01
+            val pan = if (event % 3 == 0) -0.002 else 0.001
+            window = window.updated(times, 180.0, false) { it.transform(times.size, zoom, pan, 0.3) }
+            sequential = sequential.transform(times.size, zoom, pan, 0.3)
+        }
+        assertEquals(sequential.first, window.viewport(times).first, 0.000001)
+        assertEquals(sequential.count, window.viewport(times).count, 0.000001)
+        val rolled = times.map { it + MACD_INTERVAL }
+        val before = window.viewport(rolled)
+        window = window.updated(rolled, 180.0, false) { it.transform(512, 1.0, 0.01, 0.5) }
+        assertEquals(before.first - before.count * 0.01, window.viewport(rolled).first, 0.000001)
+    }
+
+    @Test fun touchWithoutMovementKeepsTheViewAndTimeAxisZoomUsesCurrentState() {
+        val times = (0..511).map { 1800000000000L + it * MACD_INTERVAL }
+        var window = ChartWindow()
+        window = window.updated(times, 180.0, true) { it.transform(512, 1.0, 0.0, 0.5) }
+        assertEquals(ChartViewport.latest(512, 180.0), window.viewport(times))
+        assertTrue(window.following)
+        repeat(2) { window = window.updated(times, 180.0, true) { it.zoomControl(512, 2.0) } }
+        assertEquals(ChartViewport.latest(512, 45.0), window.viewport(times))
+        assertTrue(window.following)
+    }
+
     @Test fun landscapeDefaultsUseAvailableWidthWhilePortraitKeepsSixtyCandles() {
         for (width in listOf(0, 360, 800, 1280, 1920))
             assertEquals(60.0, defaultChartCandleCount(width, landscape = false), 0.0)

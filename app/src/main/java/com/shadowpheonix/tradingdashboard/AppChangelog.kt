@@ -26,14 +26,16 @@ internal data class ChangelogChange(val category: ChangelogCategory, val descrip
 // Replace this list with the changes included in each release. The installed
 // package supplies the version; release workflow version numbers are dynamic.
 internal val appChangelog = listOf(
-    ChangelogChange(ChangelogCategory.NewFeatures,
-        "Use the dashboard in portrait or landscape on tablets and phones, with support for resizable windows."),
-    ChangelogChange(ChangelogCategory.Improvements,
-        "Fullscreen strategy charts initially show 120–512 candles in landscape, depending on screen width. Portrait keeps 60 candles, and manual zoom and pan survive rotation."),
-    ChangelogChange(ChangelogCategory.Improvements,
-        "Retain 512 candles with matching MACD history across strategy charts, including the forming candle. Fullscreen zoom now spans 12–512 candles."),
     ChangelogChange(ChangelogCategory.BugFixes,
-        "Closing fullscreen charts restores the previous orientation setting instead of locking the dashboard to portrait."),
+        "Home's capital return now includes all models: saved entry capital for open trades plus available capital in flat models."),
+    ChangelogChange(ChangelogCategory.Improvements,
+        "When a flat model enters a trade, its saved entry capital automatically replaces its idle balance without being counted twice."),
+    ChangelogChange(ChangelogCategory.BugFixes,
+        "Chart gestures apply to the latest view state, keeping rapid drag and axis movements consistent between frames."),
+    ChangelogChange(ChangelogCategory.BugFixes,
+        "Recent saved entry arrows and stop-loss lines remain visible during a failed refresh, with a saved-data notice."),
+    ChangelogChange(ChangelogCategory.Improvements,
+        "Strategy previews show more candle and MACD history on wider screens. Diagnostics include gesture movement and overlay visibility decisions."),
 )
 
 @Composable

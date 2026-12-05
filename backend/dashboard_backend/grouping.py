@@ -339,7 +339,10 @@ def validate_v2(value, label):
         raise InvalidData()
     if performance is not None:
         names = ('investedUsd', 'entryEquityUsd', 'investedReturnPct', 'entryEquityReturnPct')
-        fields(performance, names, ('usesIdleBalances', 'idleBalanceSampledAt', 'investedBasis'))
+        fields(performance, names, ('usesIdleBalances', 'idleBalanceSampledAt', 'investedBasis', 'entryEquityBasis'))
+        equity_basis = performance.get('entryEquityBasis')
+        if 'entryEquityBasis' in performance and equity_basis != 'all_model_capital':
+            raise InvalidData()
         invested_basis = performance.get('investedBasis')
         if invested_basis not in (None, 'entry_margin'):
             raise InvalidData()
@@ -353,6 +356,8 @@ def validate_v2(value, label):
         performance.update(usesIdleBalances=uses_idle, idleBalanceSampledAt=idle_time)
         if invested_basis is not None:
             performance['investedBasis'] = invested_basis
+        if equity_basis is not None:
+            performance['entryEquityBasis'] = equity_basis
         for denominator, percentage in (('investedUsd', 'investedReturnPct'), ('entryEquityUsd', 'entryEquityReturnPct')):
             capital, percentage_value = performance[denominator], performance[percentage]
             if capital is not None and capital < 0:

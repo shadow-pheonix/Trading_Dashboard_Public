@@ -12,6 +12,10 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -32,6 +36,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -85,7 +90,13 @@ internal fun ModelChartScreen(state: DashboardState, modelId: String, onBack: ()
     val times = chartTimes(value, candles, model)
     val aligned = remember(times, model) { alignedMacd(times, model) }
     var showOverlays by rememberSaveable(state.active?.id, modelId) { mutableStateOf(true) }
-    val annotations = if (showOverlays) visibleTradeAnnotations(value, modelId, state.now, state.macdCached, state.macdError != null) else emptyList()
+    val annotations = if (showOverlays) visibleTradeAnnotations(value, modelId, state.now, state.macdCached) else emptyList()
+    val overlayMetadata = mapOf(DiagnosticField.Enabled to if (showOverlays) 1L else 0L,
+        DiagnosticField.Count to value?.tradeAnnotations.orEmpty().count { modelId == BTC_CHART_ID || it.modelId == modelId }.toLong(),
+        DiagnosticField.Visible to annotations.size.toLong(),
+        DiagnosticField.Status to when (value?.annotationStatus) { "ok" -> 1L; "partial" -> 2L; else -> 0L },
+        DiagnosticField.AgeMs to (value?.annotationSampledAt?.let { state.now - it } ?: Long.MIN_VALUE),
+        DiagnosticField.Cached to if (state.macdCached) 1L else 0L, DiagnosticField.Failed to if (state.macdError != null) 1L else 0L)
     val colors = MaterialTheme.colorScheme
     val scope = "${state.active?.id}:$modelId"
     val logScope = remember(state.active?.id) { diagnosticScope(state.active?.id.orEmpty()).value }
@@ -113,7 +124,9 @@ internal fun ModelChartScreen(state: DashboardState, modelId: String, onBack: ()
             DiagnosticField.ManualMacd to if (macdScale.automatic) 0L else 1L,
             DiagnosticField.Inspecting to if (inspecting) 1L else 0L), throttle = true)
     }
-    fun setWindow(next: ChartViewport, follow: Boolean = window.following) { window = window.moved(next, times, follow) }
+    fun changeWindow(transform: (ChartViewport) -> ChartViewport, keepFollowing: Boolean = true) {
+        window = window.updated(times, defaultCount, keepFollowing, transform)
+    }
     fun latest() { window = ChartWindow(); selectedTime = null; inspecting = false }
     fun autoScales() { priceScale = ChartScale(); macdScale = ChartScale() }
     fun reset() { latest(); autoScales() }
@@ -164,11 +177,12 @@ internal fun ModelChartScreen(state: DashboardState, modelId: String, onBack: ()
             fontSize = 10.sp, minLines = if (wide) 1 else 2, maxLines = if (wide) 1 else 2, overflow = TextOverflow.Ellipsis)
         val annotationNote = when {
             !showOverlays -> "All model entries and stop losses hidden"
+            annotations.isNotEmpty() && state.macdError != null -> "Saved trade markers · Refresh failed"
             annotations.any { it.stopState == "pending" } -> "Saved entries · SL? means protection pending"
             annotations.any { it.stopPrice == null } -> "Saved entries · SL unavailable"
             annotations.any { it.enteredAt / MACD_INTERVAL * MACD_INTERVAL > (candles.lastOrNull()?.timestamp ?: 0L) } -> "Entry candle unavailable · Waiting for price data"
             value?.annotationStatus == "partial" -> "Some trade markers unavailable"
-            value?.annotationStatus != "ok" || state.macdCached || state.macdError != null ||
+            value?.annotationStatus != "ok" || state.macdCached ||
                 value.annotationSampledAt?.let { state.now < it || state.now - it > 90_000 } != false -> "Trade markers unavailable"
             annotations.isNotEmpty() -> "Saved entries · Drag price axis to view distant SL"
             else -> if (showMacd) "No recorded open entries for this model" else "No recorded open entries across M1 / M2 / M3"
@@ -187,9 +201,18 @@ internal fun ModelChartScreen(state: DashboardState, modelId: String, onBack: ()
             }
         } else {
             InteractiveModelCanvas(candles, times, model, aligned, annotations, viewport, selectedIndex, inspecting,
-                priceScale, macdScale, window.following, showMacd, priceFraction,
-                onWindow = ::setWindow, onInspect = { index -> selectedTime = times[index]; inspecting = true },
-                onPriceScale = { priceScale = it }, onMacdScale = { macdScale = it },
+                priceScale, macdScale, showMacd, priceFraction, scope, logScope, modelId, overlayMetadata,
+                onWindow = ::changeWindow,
+                onInspect = { index -> selectedTime = times[index]; inspecting = true },
+                onPriceScale = { transform -> priceScale = transform(priceScale) },
+                onMacdScale = { transform -> macdScale = transform(macdScale) },
+                onGestureTrace = { fields ->
+                    val current = window.viewport(times, defaultCount)
+                    AppDiagnostics.record(DiagnosticEvent.ChartGesture, fields + mapOf(
+                        DiagnosticField.Scope to logScope, DiagnosticField.Model to diagnosticModel(modelId),
+                        DiagnosticField.FirstSlot to (current.first * 1000).toLong(), DiagnosticField.Visible to current.count.toLong(),
+                        DiagnosticField.Inspecting to if (inspecting) 1L else 0L, DiagnosticField.Following to if (window.following) 1L else 0L))
+                },
                 onLatest = ::latest, onReset = ::reset, modifier = Modifier.weight(1f).fillMaxWidth().onSizeChanged {
                     AppDiagnostics.record(DiagnosticEvent.ChartLayout, mapOf(DiagnosticField.Scope to logScope, DiagnosticField.Width to it.width.toLong(), DiagnosticField.Height to it.height.toLong()))
                 })
@@ -200,9 +223,9 @@ internal fun ModelChartScreen(state: DashboardState, modelId: String, onBack: ()
             }, enabled = times.isNotEmpty()) {
                 Icon(Icons.Outlined.MyLocation, "Crosshair inspection", tint = if (inspecting) colors.primary else colors.onSurfaceVariant)
             }
-            IconButton(onClick = { setWindow(viewport.zoomControl(times.size, 1 / 1.35)) },
+            IconButton(onClick = { changeWindow({ it.zoomControl(times.size, 1 / 1.35) }) },
                 enabled = times.isNotEmpty() && viewport.count < minOf(MAX_VISIBLE_CHART_CANDLES,times.size)) { Icon(Icons.Outlined.Remove, "Zoom out") }
-            IconButton(onClick = { setWindow(viewport.zoomControl(times.size, 1.35)) },
+            IconButton(onClick = { changeWindow({ it.zoomControl(times.size, 1.35) }) },
                 enabled = times.isNotEmpty() && viewport.count > minOf(12, times.size)) { Icon(Icons.Outlined.Add, "Zoom in") }
             IconButton(onClick = ::latest, enabled = times.isNotEmpty()) { Icon(Icons.AutoMirrored.Outlined.LastPage, "Follow latest candles",
                 tint = if (window.following) colors.primary else colors.onSurfaceVariant) }
@@ -220,9 +243,11 @@ internal fun ModelChartScreen(state: DashboardState, modelId: String, onBack: ()
 @Composable
 private fun InteractiveModelCanvas(candles: List<PriceCandle>, times: List<Long>, model: MacdModel?,
     aligned: List<MacdPoint?>, annotations: List<ChartTradeAnnotation>, viewport: ChartViewport, selectedIndex: Int?, inspecting: Boolean,
-    priceScale: ChartScale, macdScale: ChartScale, following: Boolean, showMacd: Boolean, priceFraction: Float,
-    onWindow: (ChartViewport, Boolean) -> Unit, onInspect: (Int) -> Unit,
-    onPriceScale: (ChartScale) -> Unit, onMacdScale: (ChartScale) -> Unit,
+    priceScale: ChartScale, macdScale: ChartScale, showMacd: Boolean, priceFraction: Float,
+    interactionKey: String, logScope: Long, modelId: String, overlayMetadata: Map<DiagnosticField, Long>,
+    onWindow: ((ChartViewport) -> ChartViewport, Boolean) -> Unit, onInspect: (Int) -> Unit,
+    onPriceScale: ((ChartScale) -> ChartScale) -> Unit, onMacdScale: ((ChartScale) -> ChartScale) -> Unit,
+    onGestureTrace: (Map<DiagnosticField, Long>) -> Unit,
     onLatest: () -> Unit, onReset: () -> Unit, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val measurer = rememberTextMeasurer()
@@ -240,6 +265,21 @@ private fun InteractiveModelCanvas(candles: List<PriceCandle>, times: List<Long>
     val plotViewport = viewport.forPlot(plotWidth, contentWidth)
     val priceRange = priceScale.range(chartPriceRange(candles, plotViewport))
     val indicatorRange = macdScale.range(chartMacdRange(aligned, plotViewport))
+    LaunchedEffect(interactionKey, annotations, plotViewport, priceRange, overlayMetadata - DiagnosticField.AgeMs) {
+        val entries = entryChartMarkers(annotations, times).count { marker ->
+            marker.index in plotViewport.visibleIndices(times.size) && candles.getOrNull(marker.index)?.let {
+                (if (marker.side == "LONG") it.low else it.high) in priceRange.low..priceRange.high
+            } == true
+        }
+        val stops = annotations.count { trade ->
+            val index = entryCandleIndex(trade, times)
+            index != null && trade.stopPrice?.let { it in priceRange.low..priceRange.high } == true &&
+                stopLineStart(index, plotViewport, plotWidth) != null
+        }
+        AppDiagnostics.record(DiagnosticEvent.ChartOverlays, overlayMetadata + mapOf(
+            DiagnosticField.Scope to logScope, DiagnosticField.Model to diagnosticModel(modelId),
+            DiagnosticField.Entries to entries.toLong(), DiagnosticField.Stops to stops.toLong()), throttle = true)
+    }
     val currentViewport by rememberUpdatedState(viewport)
     val currentInspecting by rememberUpdatedState(inspecting)
     val currentOnWindow by rememberUpdatedState(onWindow)
@@ -248,46 +288,73 @@ private fun InteractiveModelCanvas(candles: List<PriceCandle>, times: List<Long>
     val currentOnReset by rememberUpdatedState(onReset)
     val currentPriceRange by rememberUpdatedState(priceRange)
     val currentIndicatorRange by rememberUpdatedState(indicatorRange)
-    val currentPriceScale by rememberUpdatedState(priceScale)
-    val currentMacdScale by rememberUpdatedState(macdScale)
     val currentOnPriceScale by rememberUpdatedState(onPriceScale)
     val currentOnMacdScale by rememberUpdatedState(onMacdScale)
-    val currentFollowing by rememberUpdatedState(following)
+    val currentOnGestureTrace by rememberUpdatedState(onGestureTrace)
     val currentTotal by rememberUpdatedState(times.size)
-    var plotPrice by remember(model?.id) { mutableStateOf(true) }
+    var plotPrice by remember(interactionKey) { mutableStateOf(true) }
     fun inspect(x: Float, width: Float) {
         val fullWidth = width.coerceAtLeast(1f)
         currentViewport.forPlot(fullWidth, chartContentWidth(fullWidth, trailingSpace))
             .indexAt((x / fullWidth).toDouble(), currentTotal)?.let(currentOnInspect)
     }
     val gestures = Modifier
-        .pointerInput(model?.id) {
+        // Observe without consuming. Start/end records compare total physical movement
+        // with the applied window; no finger coordinates or price values are logged.
+        .pointerInput(interactionKey) {
+            awaitEachGesture {
+                awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val started = android.os.SystemClock.uptimeMillis()
+                val width = chartContentWidth(size.width.toFloat(), trailingSpace)
+                var panX = 0.0; var panY = 0.0; var zoom = 1.0; var events = 0L; var pointers = 1L
+                var phase = 2L // cancelled; a normal release changes this to 1
+                currentOnGestureTrace(mapOf(DiagnosticField.Phase to 0L))
+                try {
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val pan = event.calculatePan()
+                        panX += pan.x / width; panY += pan.y / size.height.coerceAtLeast(1).toDouble()
+                        zoom = (zoom * event.calculateZoom()).coerceIn(0.000001, 1_000_000.0)
+                        events++
+                        pointers = maxOf(pointers, event.changes.count { it.pressed }.toLong())
+                    } while (event.changes.any { it.pressed })
+                    phase = 1L
+                } finally {
+                    currentOnGestureTrace(mapOf(DiagnosticField.Phase to phase,
+                        DiagnosticField.PanX to (panX * 1_000_000).toLong(), DiagnosticField.PanY to (panY * 1_000_000).toLong(),
+                        DiagnosticField.Zoom to (zoom * 1_000_000).toLong(), DiagnosticField.Count to events,
+                        DiagnosticField.Pointers to pointers, DiagnosticField.DurationMs to (android.os.SystemClock.uptimeMillis() - started)))
+                }
+            }
+        }
+        .pointerInput(interactionKey) {
             detectTapGestures(onPress = { plotPrice = it.y < size.height*priceFraction },
                 onTap = { inspect(it.x, size.width.toFloat()) }, onDoubleTap = { currentOnReset() })
         }
-        .pointerInput(model?.id) {
+        .pointerInput(interactionKey) {
             detectDragGesturesAfterLongPress(onDragStart = { inspect(it.x, size.width.toFloat()) }) { change, _ ->
                 change.consume(); inspect(change.position.x, size.width.toFloat())
             }
         }
-        .pointerInput(model?.id) {
+        .pointerInput(interactionKey) {
             detectTransformGestures { centroid, pan, zoom, _ ->
                 val width = chartContentWidth(size.width.toFloat(), trailingSpace)
                 if (currentInspecting && abs(zoom - 1f) < 0.001f) inspect(centroid.x + pan.x, size.width.toFloat())
                 else {
-                    val next = currentViewport.transform(currentTotal, zoom.toDouble(),
-                        (pan.x / width).toDouble(), (centroid.x.coerceIn(0f,size.width.toFloat()) / width).toDouble())
-                    currentOnWindow(next, currentFollowing && abs(pan.x) < 0.01f && abs(next.first+next.count-currentTotal) < 0.001)
+                    val total = currentTotal
+                    val panFraction = (pan.x / width).toDouble()
+                    val anchor = (centroid.x.coerceIn(0f,size.width.toFloat()) / width).toDouble()
+                    currentOnWindow({ it.transform(total, zoom.toDouble(), panFraction, anchor) }, abs(pan.x) < 0.01f)
                     val height = size.height.toFloat()
-                    if (plotPrice && !currentPriceScale.automatic) {
+                    if (plotPrice) {
                         val span = (height*priceFraction-24.dp.toPx()).coerceAtLeast(1f)
-                        currentOnPriceScale(currentPriceScale.fromPlotGesture(currentPriceRange,zoom.toDouble(),
-                            (pan.y/span).toDouble()))
-                    } else if (!plotPrice && !currentMacdScale.automatic) {
+                        val auto = currentPriceRange
+                        currentOnPriceScale { it.fromPlotGesture(auto,zoom.toDouble(), (pan.y/span).toDouble()) }
+                    } else {
                         val top = height*priceFraction+minOf(28.dp.toPx(),height*0.3f*0.3f)
                         val span = (height-8.dp.toPx()-top).coerceAtLeast(1f)
-                        currentOnMacdScale(currentMacdScale.fromPlotGesture(currentIndicatorRange,zoom.toDouble(),
-                            (pan.y/span).toDouble()))
+                        val auto = currentIndicatorRange
+                        currentOnMacdScale { it.fromPlotGesture(auto,zoom.toDouble(), (pan.y/span).toDouble()) }
                     }
                 }
             }
@@ -483,30 +550,36 @@ private fun InteractiveModelCanvas(candles: List<PriceCandle>, times: List<Long>
             Box(Modifier.weight(1f).fillMaxWidth().then(gestures))
             Box(Modifier.height(28.dp).fillMaxWidth()
                 .semantics { contentDescription = "Time axis. Drag horizontally to zoom; double tap to follow latest." }
-                .pointerInput(model?.id) { detectTapGestures(onDoubleTap = { currentOnLatest() }) }
-                .pointerInput(model?.id) {
+                .pointerInput(interactionKey) { detectTapGestures(onDoubleTap = { currentOnLatest() }) }
+                .pointerInput(interactionKey) {
                     detectHorizontalDragGestures { change, amount ->
                         change.consume()
                         val zoom = exp(amount.toDouble()/chartContentWidth(size.width.toFloat(),trailingSpace)*3)
-                        currentOnWindow(currentViewport.zoomControl(currentTotal,zoom),currentFollowing)
+                        val total = currentTotal
+                        currentOnWindow({ it.zoomControl(total,zoom) },true)
                     }
                 })
         }
         Box(Modifier.width(axisWidthDp).fillMaxHeight().padding(bottom = 28.dp)
             .semantics { contentDescription = (if (showMacd) "Vertical price and MACD axes." else "Vertical price axis.") + " Drag to scale manually; double tap for automatic scale." }
-            .pointerInput(model?.id) {
+            .pointerInput(interactionKey) {
                 detectTapGestures(onDoubleTap = { point ->
-                    if (point.y < size.height*priceFraction) currentOnPriceScale(ChartScale()) else currentOnMacdScale(ChartScale())
+                    if (point.y < size.height*priceFraction) currentOnPriceScale { ChartScale() } else currentOnMacdScale { ChartScale() }
                 })
             }
-            .pointerInput(model?.id) {
+            .pointerInput(interactionKey) {
                 var price = true
                 detectVerticalDragGestures(onDragStart = { price = it.y < size.height*priceFraction }) { change, amount ->
                     change.consume()
                     val span = (size.height * if (price) priceFraction else 1f-priceFraction).coerceAtLeast(1f)
                     val zoom = exp(-amount.toDouble()/span*3)
-                    if (price) currentOnPriceScale(currentPriceScale.transformed(currentPriceRange,zoom,0.0))
-                    else currentOnMacdScale(currentMacdScale.transformed(currentIndicatorRange,zoom,0.0))
+                    if (price) {
+                        val auto = currentPriceRange
+                        currentOnPriceScale { it.transformed(auto,zoom,0.0) }
+                    } else {
+                        val auto = currentIndicatorRange
+                        currentOnMacdScale { it.transformed(auto,zoom,0.0) }
+                    }
                 }
             })
     }

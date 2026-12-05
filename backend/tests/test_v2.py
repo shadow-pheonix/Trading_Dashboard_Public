@@ -438,6 +438,11 @@ class V2Case(unittest.TestCase):
                     dict(investedUsd=10, entryEquityUsd=20, investedReturnPct=0, entryEquityReturnPct=0, internal='private')]:
             with self.assertRaises(InvalidData): validate_v2(dict(original, openPerformance=bad), 'Main')
         valid_performance = dict(investedUsd=10, entryEquityUsd=20, investedReturnPct=0, entryEquityReturnPct=0)
+        supported = dict(valid_performance, entryEquityBasis='all_model_capital')
+        self.assertEqual('all_model_capital', validate_v2(dict(original, openPerformance=supported), 'Main')['openPerformance']['entryEquityBasis'])
+        for basis in (None, True, 'current_equity', []):
+            with self.assertRaises(InvalidData):
+                validate_v2(dict(original, openPerformance=dict(valid_performance, entryEquityBasis=basis)), 'Main')
         for bad in [dict(valid_performance, usesIdleBalances=1),
                     dict(valid_performance, usesIdleBalances=True),
                     dict(valid_performance, usesIdleBalances=False, idleBalanceSampledAt=NOW),

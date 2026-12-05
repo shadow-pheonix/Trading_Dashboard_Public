@@ -43,6 +43,11 @@ before any cross-instance reads or account queries. Revocation is checked again
 before returning the response. No history, chart, alert or trading endpoint gains
 cross-instance access. Collection is demand-only, with existing ten-second account
 sample caching; the client requests it only while that view is resumed.
+The Portfolio summary displays total P&L as `totals.equity - totals.originalEquity`
+beside the existing original-equity return percentage. Equity already includes
+open P&L; the app never adds `totals.unrealizedPnl` again. That separate Open P&L
+section remains independent. Unknown equity or original investment leaves the
+total P&L unavailable, never zero or an estimate.
 
 
 Snapshots have `schemaVersion=2` and `selectedModel` in place of `selectedAccount`.
@@ -152,7 +157,11 @@ or bot write. Candle freshness is independent of the MACD document's status.
 The legacy view keeps the captured bot evaluation and closed spot data. Current
 apps use the [extended live view](#live-candle-and-extended-macd).
 
-The preview fits candles at about 5 dp per slot with sparse axes. Tap it to open
+The previews fit about one candle or closed MACD sample per 5 dp of actual plot
+width, up to 512 available samples, with sparse axes; MACD keeps at least its
+existing 96-sample phone window when available. MACD previews use extended
+closed history when available and fall back to the legacy 96-sample series;
+provisional MACD stays in full-screen charts. Tap the BTC preview to open
 a full-screen BTC price chart with the same retained history and controls as the
 model charts, no MACD pane, and all M1/M2/M3 entry/SL overlays. The eye button
 shows or hides every model’s overlays together without changing the viewport.
@@ -182,6 +191,9 @@ the crosshair button switches inspection back to panning. Both panels select
 the same timestamp; missing MACD points stay empty. Manual horizontal windows
 are anchored by timestamp in the first render after a data change. Follow latest
 resumes live scrolling; double-tapping the plot resets both axes and inspection.
+Each gesture delta and axis adjustment updates the latest stored window/scale,
+independently of render timing. Input handlers keep the selected connection/model
+as their identity while indicator data loads, so a refresh does not restart a drag.
 The dashboard follows the device's orientation preference and supports resizable
 tablet windows. Strategy charts inherit the current orientation; their rotation
 button explicitly toggles landscape and portrait. Leaving a fullscreen chart
@@ -300,7 +312,9 @@ false entry arrow at the left edge. The live view can mark a forming entry candl
 legacy closed-only views wait for that candle to close.
 
 Annotations are not persisted or restored with the phone's candle/MACD cache.
-Refresh failures, cached-only views and samples older than 90 seconds hide them.
+Cached-only views and samples older than 90 seconds hide them. A failed refresh
+retains the accepted online annotations until their original 90-second expiry,
+labelled as saved markers; it never renews their timestamp.
 Every response replaces annotations independently of the price/indicator series,
 so closing a trade or losing its source cannot retain an old active stop line.
 
@@ -354,25 +368,30 @@ New clients hide older servers' unverified invested percentages when the basis
 marker is absent. The marker is optional for API compatibility and has no other
 accepted value. Combined trade-stat leverage keeps its existing separate basis.
 
-Home's entry-capital denominator sums positive saved `entry_capital` for open
-positions with known entry times, before merging A/B wallets. Confirmed flat
-wallets contribute nothing and require no balance sample. One open model or one
-open wallet can therefore display a return while all other models are flat.
-Missing/invalid capital on any open position makes the complete denominator
-unavailable; current account equity never substitutes for historical entry capital.
-Model filters still affect the numerator, not this instance-wide active-capital
-basis. With no open trades, capital is zero and its return is null.
+Updated real-money dashboard HTTP/WebSocket requests opt in with
+`X-Dashboard-Capital: all_models`. The denominator includes every configured
+model/wallet: open legs use positive saved `entry_capital` with known entry
+times; flat legs use successful current perpetual equity from the existing
+shared demand-only balance request. Selected-model filters affect only the
+numerator. Current equity never replaces missing capital on an open trade.
 
-`usesIdleBalances=false` and `idleBalanceSampledAt=null` identify this actual
-entry-capital basis, so the installed app displays it without an APK update.
-Older servers' mixed-capital fields and validation remain supported: the app
-continues hiding their entry-capital display when `usesIdleBalances=true`.
-The separate legacy chart estimator still uses saved active capital plus valid
-idle samples, requiring each flat-wallet fetch to begin after its saved flat
-state was written. Main's shared Edge mark still uses its own matched HL
-portfolio equity/P&L sample. Neither chart calculation uses Home's new denominator.
-A failed active-account balance query does not invalidate saved entry capital;
-margin and balance availability retain their existing independent checks.
+The response marks this basis with `entryEquityBasis="all_model_capital"`.
+The updated app shows it as **On all-model capital**, including mixed entry/idle
+capital. `usesIdleBalances` and `idleBalanceSampledAt` retain honest metadata;
+a flat sample must have started at or after its saved flat state was written.
+Missing active capital or an unavailable/invalid idle sample makes the whole
+denominator unknown, never a smaller partial denominator. Zero idle equity is valid.
+When a flat leg enters, its saved entry capital immediately replaces its idle
+cash, even if the account-request cache predates entry. A/B legs transition
+independently; once all models are open the denominator is solely their summed
+entry snapshots. No cash is double-counted or carried forward from a flat leg.
+
+The opt-in and response marker preserve existing APKs: requests without the
+header retain their active-only entry-capital basis and no new marker. Updated
+clients still hide unverified older mixed data as historical entry capital.
+The separate legacy chart estimator and shared Main Edge mark retain their own
+capital calculations. Margin/balance availability and the ten-second shared
+account-query cache are unchanged; no background collector or bot write is added.
 The app shows the displayed snapshot's update time once beside Read-only portfolio;
 sample timestamps remain in the API, independently of live prices.
 

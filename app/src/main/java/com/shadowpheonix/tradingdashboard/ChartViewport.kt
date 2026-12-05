@@ -95,6 +95,13 @@ internal data class ChartWindow(val firstTime: Double = Double.NaN, val count: D
         val bounded = next.bounded(times.size)
         return ChartWindow((times.firstOrNull() ?: 0L) + bounded.first*MACD_INTERVAL, bounded.count, follow, automaticCount = false)
     }
+
+    /** Apply each input to the latest state, even when several events precede a render. */
+    fun updated(times: List<Long>, defaultCount: Double, keepFollowing: Boolean,
+                transform: (ChartViewport) -> ChartViewport): ChartWindow {
+        val next = transform(viewport(times, defaultCount)).bounded(times.size)
+        return moved(next, times, following && keepFollowing && kotlin.math.abs(next.first + next.count - times.size) < 0.001)
+    }
 }
 
 /** Project the 15-minute time axis past the last sample; this never adds a data point. */

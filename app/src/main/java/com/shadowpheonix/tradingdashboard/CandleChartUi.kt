@@ -39,7 +39,8 @@ internal fun chartNumber(value: Double, decimals: Int = 0): String =
 internal fun chartTime(stamp: Long, pattern: String = "HH:mm"): String =
     DateTimeFormatter.ofPattern(pattern).withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(stamp))
 
-internal fun previewCandleCount(plotWidthDp: Float): Int = (plotWidthDp / 5f).toInt().coerceIn(1, 96)
+internal fun previewCandleCount(plotWidthDp: Float): Int =
+    (plotWidthDp / 5f).toInt().coerceIn(1, MAX_VISIBLE_CHART_CANDLES)
 
 internal data class ChartRange(val low: Double, val high: Double) {
     fun fraction(value: Double): Float = ((high - value) / (high - low)).toFloat()

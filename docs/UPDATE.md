@@ -155,12 +155,15 @@ equity for the configured addresses.
 
 Check that invested return uses recorded entry margin, or matched Hyperliquid
 entry notional divided by its actual exchange leverage, rather than the bot's
-effective exposure leverage. Home's entry capital sums saved entry equity only
-for open trades, including both wallets. Check M1, M2 and M3 trading alone and
-in combinations: flat models and failed idle-balance queries must not hide or
-dilute the return. Missing capital on an open trade must remain unavailable;
-no open trades must produce a null percentage. Equity-chart open estimates
-retain their separate capital basis. BTC price should match the P&L
+effective exposure leverage. With the updated app, **On all-model capital**
+must include entry snapshots for open models and sampled cash for flat models.
+Check M1/M2/M3 alone and in combinations. Let a flat model enter, including A
+and B entering separately: its entry snapshots must replace idle cash once,
+and three open models must show the sum of all three entry-capital amounts.
+Missing active capital or failed idle samples must remain unavailable rather
+than silently dropping a model. Keep an older APK to verify its active-only
+basis still works. Equity-chart open estimates retain their separate basis.
+BTC price should match the P&L
 number's size, and the bracketed change should be half that size. Check the dot
 before the BTC dollar symbol: green on a higher accepted quote, red on a lower
 one, unchanged on equal quotes; neutral before comparison or while stale/offline.
@@ -185,6 +188,8 @@ equity setting; no model baseline is invented. Strategies must show MACD and
 signal EMA lines with histogram bars for M1(300), M2(450) and M3(600), using the
 [closed-candle chart contract](API-v2.md#macd-strategy-charts). Check tap/drag
 inspection, loading/stale states and both themes; Home retains position details.
+Rotate/resize a tablet: both previews must show more history at readable spacing,
+using extended closed MACD when available, and retain legacy-server fallbacks.
 Verify the [extended full-screen chart](API-v2.md#live-candle-and-extended-macd):
 pan across 512 slots, keep zoom within 12–512, and check the forming candle and
 provisional MACD update together. Test rollover, refresh failure and offline
@@ -192,7 +197,11 @@ reopening: partial bars must disappear instead of becoming saved final candles.
 Refresh an already-live chart: it must retain the online view while fetching,
 and an expired partial sample must leave an empty slot without shifting history.
 Check [manual and automatic axes](API-v2.md#candle-preview-and-full-screen-charts):
-a distant SL must not compress candles in Auto. Drag the right price axis, pan
+touch a panned chart without moving, then make rapid short drags and reversals:
+the window must move with the finger without snapping or continuing by itself.
+Repeat while live data arrives, including when MACD first becomes available;
+axis drags and zoom buttons must also accumulate rapid changes correctly.
+A distant SL must not compress candles in Auto. Drag the right price axis, pan
 vertically to reach the SL, and confirm quote updates retain the manual range.
 Unlock price and MACD scales, then repeatedly pinch horizontally through both
 zoom limits: the manual vertical span must not stretch or flatten the candles.
@@ -207,6 +216,8 @@ must be red numeric prices on the right axis: A/B average per model, actual stop
 for one wallet, no model/wallet/SL prefixes and no label covering a stop ray.
 Check differing, equal and missing stops, nearby labels and off-screen levels;
 wallet rays must retain their exact prices. Repeat in each model chart.
+Fail a refresh: recent online overlays must stay labelled as saved, expire after
+90 seconds from their original sample, and clear on a new closed-trade response.
 Check the default right-side gap between the newest candle and price axis in
 portrait/landscape, at 12/60/256/512 candle zoom, after Follow latest and on rollover.
 Candles, MACD and entries must align, with tap/crosshair/pinch/pan targeting the
@@ -280,12 +291,15 @@ the last close and current snapshot must occupy their own time positions, with
 the elapsed time visible horizontally. Test the Fingerprint unlock switch across
 closing/reopening: disabled opens directly; enabled requires Android authentication
 after closing, while tabs/background/resume preserve an unlocked session.
-Check Home's entry-margin and entry-capital returns with a $10,000 HL entry at
-5x exchange leverage and saved wallet equity $5,000: $1,000 P&L must show 50%
-and 20%, with $2,000/$5,000 dollar bases even without a saved margin field.
+Check Home's entry-margin and all-model-capital returns with a $10,000 HL entry
+at 5x exchange leverage and saved entry equity $5,000: $1,000 P&L must show 50%
+on $2,000 margin even without a saved margin field. With zero capital in other
+models the all-model return is 20% on $5,000; an additional $5,000 idle capital
+must change it to 10% on $10,000 without changing the margin return.
 Zero P&L must show 0% with the same $2,000 basis; opposing A/B margins must add.
 An unavailable/mismatched HL sample, an older server without its verified
-margin basis, or current idle cash must not appear as original entry amounts.
+margin basis must not appear as verified margin. Idle cash belongs only in the
+explicitly labelled all-model denominator, never in historical entry amounts.
 Confirm combined-size leverage and Analytics snapshot estimates retain their
 existing calculations. Foreground streams must refresh the existing account
 request at most once per ten seconds; charts, Backtest and alert streams must not.

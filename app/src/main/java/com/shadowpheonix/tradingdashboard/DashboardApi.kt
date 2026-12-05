@@ -48,7 +48,10 @@ fun dashboardRequest(connection: Connection, period: String, account: String, mo
         .build()
     return Request.Builder().url(url).get()
         .header("Authorization", "Bearer ${connection.accessKey}")
-        .apply { if (mode == "real") header("X-Dashboard-Margin", "1") }
+        .apply { if (mode == "real") {
+            header("X-Dashboard-Margin", "1")
+            header("X-Dashboard-Capital", "all_models")
+        } }
         .header("Accept", "application/json").tag(DiagnosticScope::class.java, diagnosticScope(connection.id)).build()
 }
 
@@ -295,6 +298,8 @@ fun validateSnapshot(snapshot: DashboardSnapshot, period: String, account: Strin
         if (mode != "real") throw DashboardError("Unexpected live return data.")
         if (performance.investedBasis != null && performance.investedBasis != "entry_margin")
             throw DashboardError("Invalid invested margin basis.")
+        if (performance.entryEquityBasis != null && performance.entryEquityBasis != "all_model_capital")
+            throw DashboardError("Invalid all-model capital basis.")
         val idleTime = performance.idleBalanceSampledAt
         if (idleTime != null && (!performance.usesIdleBalances || idleTime <= 0 || idleTime > snapshot.generatedAt) ||
             performance.usesIdleBalances && performance.entryEquityUsd != null && idleTime == null) {
@@ -335,10 +340,10 @@ fun validateSnapshot(snapshot: DashboardSnapshot, period: String, account: Strin
 class DashboardError(message: String) : IOException(message)
 
 fun balanceRequest(connection: Connection): Request = dashboardRequest(connection, "All", "all")
-    .newBuilder().removeHeader("X-Dashboard-Margin").url(validatedBaseUrl(connection.baseUrl).newBuilder().encodedPath("/v2/balances").build()).build()
+    .newBuilder().removeHeader("X-Dashboard-Margin").removeHeader("X-Dashboard-Capital").url(validatedBaseUrl(connection.baseUrl).newBuilder().encodedPath("/v2/balances").build()).build()
 
 fun macdRequest(connection: Connection): Request = dashboardRequest(connection, "All", "all")
-    .let { it.newBuilder().removeHeader("X-Dashboard-Margin").url(it.url.newBuilder().query(null).addQueryParameter("view", "macd").build()).build() }
+    .let { it.newBuilder().removeHeader("X-Dashboard-Margin").removeHeader("X-Dashboard-Capital").url(it.url.newBuilder().query(null).addQueryParameter("view", "macd").build()).build() }
 
 fun chartRequest(connection: Connection): Request = macdRequest(connection).let {
     it.newBuilder().url(it.url.newBuilder().setQueryParameter("view", "chart").build()).build()

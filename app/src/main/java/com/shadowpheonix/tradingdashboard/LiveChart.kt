@@ -63,6 +63,17 @@ internal fun chartModel(value: MacdSnapshot?, id: String, now: Long, cached: Boo
     return closed.copy(points=closed.points+live)
 }
 
+/** Previews use extended closed history when available; never append provisional MACD. */
+internal fun previewMacdModel(value: MacdSnapshot?, id: String): MacdModel? =
+    value?.chartModels?.find { it.id == id } ?: value?.models?.find { it.id == id }
+
+internal fun previewMacdIsStale(value: MacdSnapshot?, id: String, now: Long): Boolean {
+    val snapshot = value ?: return true
+    val extended = snapshot.chartModels.find { it.id == id } ?: return macdIsStale(snapshot, now)
+    return snapshot.chartMacdStatus != "ok" || extended.points.lastOrNull()?.timestamp !=
+        now / MACD_INTERVAL * MACD_INTERVAL - MACD_INTERVAL
+}
+
 /** Keep an empty forming slot when its sample is hidden; never invent OHLC or MACD. */
 internal fun chartTimes(value: MacdSnapshot?, candles: List<PriceCandle>, model: MacdModel?): List<Long> =
     if (value != null && value.chartWindow > 96 && value.candles.isNotEmpty())

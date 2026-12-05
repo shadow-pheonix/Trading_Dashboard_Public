@@ -28,6 +28,8 @@ internal data class ChangelogChange(val category: ChangelogCategory, val descrip
 internal val appChangelog = listOf(
     ChangelogChange(ChangelogCategory.Improvements,
         "Fullscreen charts can zoom out to 1,024 fifteen-minute candles with matching MACD history for all three models."),
+    ChangelogChange(ChangelogCategory.BugFixes,
+        "Fullscreen MACD bars now match the Strategies previews, using brighter shades as momentum grows and dimmer shades as it fades."),
 )
 
 @Composable

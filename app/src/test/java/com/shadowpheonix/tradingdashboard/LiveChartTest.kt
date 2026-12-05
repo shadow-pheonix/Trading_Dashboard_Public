@@ -1,5 +1,6 @@
 package com.shadowpheonix.tradingdashboard
 
+import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -77,6 +78,16 @@ class LiveChartTest {
             .header("X-Dashboard-Chart-Revision"))
         assertNull(liveChartRequest(connection, history = 512, revision = full.chartHistoryRevision)
             .header("X-Dashboard-Chart-Revision"))
+    }
+
+    @Test fun histogramShadeFadesTowardZeroAndKeepsTheSignColor() {
+        val up = Color.Green
+        val down = Color.Red
+        assertEquals(up.copy(alpha = 0.65f), histogramBarColor(2.0, 1.0, up, down))
+        assertEquals(up.copy(alpha = 0.35f), histogramBarColor(1.0, 2.0, up, down))
+        assertEquals(down.copy(alpha = 0.65f), histogramBarColor(-2.0, -1.0, up, down))
+        assertEquals(down.copy(alpha = 0.35f), histogramBarColor(-1.0, -2.0, up, down))
+        assertEquals(down.copy(alpha = 0.65f), histogramBarColor(-1.0, null, up, down))
     }
 
     @Test fun tabletPreviewsUseExtendedClosedMacdAtTheAvailableWidth() {

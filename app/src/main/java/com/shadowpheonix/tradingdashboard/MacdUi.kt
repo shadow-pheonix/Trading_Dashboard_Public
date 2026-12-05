@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -35,6 +36,11 @@ private fun candleLabel(stamp: Long): String = DateTimeFormatter.ofPattern("dd M
 
 internal fun previewMacdPoints(model: MacdModel, plotWidthDp: Float): List<MacdPoint> =
     model.points.takeLast(maxOf(96, previewCandleCount(plotWidthDp)))
+
+internal fun histogramBarColor(value: Double, previous: Double?, positive: Color, negative: Color): Color {
+    val fading = previous != null && abs(value) < abs(previous)
+    return (if (value >= 0) positive else negative).copy(alpha = if (fading) 0.35f else 0.65f)
+}
 
 @Composable
 fun MacdChart(model: MacdModel?, stale: Boolean, loading: Boolean, publicFallback: Boolean = false) {
@@ -93,8 +99,7 @@ fun MacdChart(model: MacdModel?, stale: Boolean, loading: Boolean, publicFallbac
         drawLine(grid, Offset(0f, zero), Offset(size.width, zero), 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())))
         val width = (size.width / points.size * 0.72f).coerceAtLeast(1f)
         points.forEachIndexed { i, p ->
-            val improving = i > 0 && abs(p.histogram) < abs(points[i - 1].histogram)
-            drawLine((if (p.histogram >= 0) positive else negative).copy(alpha = if (improving) 0.35f else 0.65f),
+            drawLine(histogramBarColor(p.histogram, points.getOrNull(i - 1)?.histogram, positive, negative),
                 Offset(x(i), zero), Offset(x(i), y(p.histogram)), width)
         }
         fun curve(value: (MacdPoint) -> Double, color: androidx.compose.ui.graphics.Color) {

@@ -558,7 +558,9 @@ private fun InteractiveModelCanvas(candles: List<PriceCandle>, times: List<Long>
             if (zero in macdTop..macdBottom) drawLine(line, Offset(0f, zero), Offset(right, zero), pathEffect = dashed)
             clipRect(0f, macdTop, right, macdBottom) {
                 visibleIndices.forEach { index -> aligned[index]?.let { point ->
-                    drawLine((if (point.histogram >= 0) colors.secondary else colors.error).copy(alpha = 0.65f),
+                    val tint = histogramBarColor(point.histogram, aligned.getOrNull(index - 1)?.histogram,
+                        colors.secondary, colors.error)
+                    drawLine(tint,
                         Offset(x(index), zero), Offset(x(index), macdY(point.histogram)), (step * 0.65f).coerceAtLeast(1f))
                 } }
                 fun curve(color: Color, value: (MacdPoint) -> Double) {

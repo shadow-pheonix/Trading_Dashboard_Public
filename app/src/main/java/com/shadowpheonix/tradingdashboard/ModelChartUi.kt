@@ -58,6 +58,9 @@ import kotlin.math.exp
 private val chartWindowSaver = listSaver<ChartWindow, Any>(
     save = { listOf(it.firstTime, it.count, it.following, it.automaticCount) },
     restore = { ChartWindow(it[0] as Double, it[1] as Double, it[2] as Boolean, it.getOrNull(3) as? Boolean ?: false) })
+private val chartCursorSaver = listSaver<ChartCursor?, Any>(
+    save = { cursor -> if (cursor == null) emptyList() else listOf(cursor.time, cursor.paneId, cursor.paneFraction) },
+    restore = { ChartCursor(it[0] as Double, it[1] as String, it[2] as Float) })
 private val strategyPaneIds = listOf(BTC_CHART_ID) + STRATEGY_MACD_IDS
 
 private val chartScalesSaver = listSaver<Map<String, ChartScale>, Double>(
@@ -95,31 +98,33 @@ internal fun ModelChartScreen(state: DashboardState, onBack: () -> Unit, onRefre
     }
 
     val value = state.macd
+    val chartNow = state.chartNow
     val failed = state.macdError != null
-    val candles = remember(value, state.now, state.macdCached, failed) {
-        chartCandles(value, state.now, state.macdCached, failed)
+    val candles = remember(value, chartNow, state.macdCached, failed) {
+        chartCandles(value, chartNow, state.macdCached, failed)
     }
-    val live = formingIsFresh(value, state.now, state.macdCached, failed)
+    val live = formingIsFresh(value, chartNow, state.macdCached, failed)
     val models = remember(value, live) {
-        STRATEGY_MACD_IDS.associateWith { chartModel(value, it, state.now, state.macdCached, failed) }
+        STRATEGY_MACD_IDS.associateWith { chartModel(value, it, chartNow, state.macdCached, failed) }
     }
     val times = remember(value, candles, models) { chartTimes(value, candles, models.values.firstOrNull { it != null }) }
     val aligned = remember(times, models) { models.mapValues { (_, model) -> alignedMacd(times, model) } }
-    val staleModels = STRATEGY_MACD_IDS.filter { failed || previewMacdIsStale(value, it, state.now) }.toSet()
+    val staleModels = STRATEGY_MACD_IDS.filter { failed || previewMacdIsStale(value, it, chartNow) }.toSet()
+    val publicModels = STRATEGY_MACD_IDS.filter { publicChartMacd(value, it) }.toSet()
     var showOverlays by rememberSaveable(scope) { mutableStateOf(true) }
-    val annotations = if (showOverlays) visibleTradeAnnotations(value, BTC_CHART_ID, state.now, state.macdCached) else emptyList()
+    val annotations = if (showOverlays) visibleTradeAnnotations(value, BTC_CHART_ID, chartNow, state.macdCached) else emptyList()
     val overlayMetadata = mapOf(DiagnosticField.Enabled to if (showOverlays) 1L else 0L,
         DiagnosticField.Count to value?.tradeAnnotations.orEmpty().size.toLong(),
         DiagnosticField.Visible to annotations.size.toLong(),
         DiagnosticField.Status to when (value?.annotationStatus) { "ok" -> 1L; "partial" -> 2L; else -> 0L },
-        DiagnosticField.AgeMs to (value?.annotationSampledAt?.let { state.now - it } ?: Long.MIN_VALUE),
+        DiagnosticField.AgeMs to (value?.annotationSampledAt?.let { chartNow - it } ?: Long.MIN_VALUE),
         DiagnosticField.Cached to if (state.macdCached) 1L else 0L, DiagnosticField.Failed to if (failed) 1L else 0L)
     val colors = MaterialTheme.colorScheme
     val logScope = remember(scope) { diagnosticScope(scope).value }
     var window by rememberSaveable(scope, stateSaver = chartWindowSaver) { mutableStateOf(ChartWindow()) }
     var scales by rememberSaveable(scope, stateSaver = chartScalesSaver) { mutableStateOf(emptyMap<String, ChartScale>()) }
-    var selectedTime by rememberSaveable(scope) { mutableStateOf<Long?>(null) }
-    var inspecting by rememberSaveable(scope) { mutableStateOf(false) }
+    var cursor by rememberSaveable(scope, stateSaver = chartCursorSaver) { mutableStateOf<ChartCursor?>(null) }
+    val inspecting = cursor != null
     val viewport = window.viewport(times, defaultCount)
     val paneModel = diagnosticModel(focused ?: BTC_CHART_ID)
     val alignedCount = aligned.values.sumOf { points -> points.count { it != null } }
@@ -146,22 +151,25 @@ internal fun ModelChartScreen(state: DashboardState, onBack: () -> Unit, onRefre
     fun changeWindow(transform: (ChartViewport) -> ChartViewport, keepFollowing: Boolean = true) {
         window = window.updated(times, defaultCount, keepFollowing, transform)
     }
-    fun latest() { window = ChartWindow(); selectedTime = null; inspecting = false }
+    fun latest() { window = ChartWindow(); cursor = null }
     fun toggleInspection() {
-        inspecting = !inspecting
-        selectedTime = if (inspecting) viewport.indexAt(0.5, times.size)?.let(times::getOrNull) else null
+        cursor = if (inspecting) null else times.firstOrNull()?.let { first ->
+            val pane = StrategyChartPane(focused ?: BTC_CHART_ID, 0f, 1f)
+            ChartCursor.at(viewport, first, 0.5, pane, 0.5f)
+        }
     }
 
-    val selectedIndex = times.indexOf(selectedTime).takeIf { inspecting && it >= 0 }
+    val selectedIndex = times.firstOrNull()?.let { cursor?.sampleIndex(it, times.size) }
+    val selectedTime = selectedIndex?.let(times::get)
     val selectedCandle = selectedIndex?.let(candles::getOrNull)
-    val selectedTrades = annotations.filter { inspecting && it.enteredAt / MACD_INTERVAL * MACD_INTERVAL == selectedTime }
+    val selectedTrades = annotations.filter { it.enteredAt / MACD_INTERVAL * MACD_INTERVAL == selectedTime }
     val status = when {
         state.macdRefreshing && !live -> "Refreshing"
         failed -> "Refresh failed"
         state.macdCached -> "Saved"
         focused != null && focused != BTC_CHART_ID -> if (staleModels.any { it == focused }) "Stale" else if (live && value?.formingModels?.isNotEmpty() == true) "Live" else "Closed"
         live -> "Live"
-        candlesAreStale(value, state.now) -> "Stale"
+        candlesAreStale(value, chartNow) -> "Stale"
         else -> "Closed"
     }
     val title = focused?.takeUnless { it == BTC_CHART_ID }?.let { "${strategyLabel(it)} MACD" } ?: "BTC / USDT"
@@ -171,11 +179,10 @@ internal fun ModelChartScreen(state: DashboardState, onBack: () -> Unit, onRefre
                 Text(if (state.macdRefreshing || value?.status == "loading") "Loading chart…"
                     else "Chart unavailable. Tap Refresh to retry.", color = colors.onSurfaceVariant)
             } else {
-                InteractiveModelCanvas(candles, times, aligned, annotations, viewport, selectedIndex, inspecting,
-                    scales, focused, staleModels, scope, logScope, overlayMetadata,
+                InteractiveModelCanvas(candles, times, aligned, annotations, viewport, selectedIndex, cursor,
+                    scales, focused, staleModels, publicModels, scope, logScope, overlayMetadata,
                     onWindow = ::changeWindow,
-                    onInspect = { index -> selectedTime = times[index]; inspecting = true },
-                    onClearInspection = { selectedTime = null; inspecting = false },
+                    onCursor = { update -> cursor = update(cursor) },
                     onFocus = { pane -> focused = if (focused == pane) null else pane },
                     onScale = { pane, transform -> scales = scales + (pane to transform(scales[pane] ?: ChartScale())) },
                     onGestureTrace = { fields ->
@@ -247,11 +254,11 @@ internal fun ModelChartScreen(state: DashboardState, onBack: () -> Unit, onRefre
 @Composable
 private fun InteractiveModelCanvas(candles: List<PriceCandle>, times: List<Long>,
     alignedModels: Map<String, List<MacdPoint?>>, annotations: List<ChartTradeAnnotation>,
-    viewport: ChartViewport, selectedIndex: Int?, inspecting: Boolean,
-    scales: Map<String, ChartScale>, focused: String?, staleModels: Set<String>,
+    viewport: ChartViewport, selectedIndex: Int?, cursor: ChartCursor?,
+    scales: Map<String, ChartScale>, focused: String?, staleModels: Set<String>, publicModels: Set<String>,
     interactionKey: String, logScope: Long, overlayMetadata: Map<DiagnosticField, Long>,
     onWindow: ((ChartViewport) -> ChartViewport, Boolean) -> Unit,
-    onInspect: (Int) -> Unit, onClearInspection: () -> Unit,
+    onCursor: ((ChartCursor?) -> ChartCursor?) -> Unit,
     onFocus: (String) -> Unit, onScale: (String, (ChartScale) -> ChartScale) -> Unit,
     onGestureTrace: (Map<DiagnosticField, Long>) -> Unit, onLatest: () -> Unit, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
@@ -270,9 +277,11 @@ private fun InteractiveModelCanvas(candles: List<PriceCandle>, times: List<Long>
     val contentWidth = chartContentWidth(plotWidth, trailingSpace)
     val plotViewport = viewport.forPlot(plotWidth, contentWidth)
     val panes = strategyChartPanes(constraints.maxHeight - timeHeight, focused)
-    val automaticRanges = panes.associate { pane ->
-        pane.id to if (pane.id == BTC_CHART_ID) chartPriceRange(candles, plotViewport)
-        else chartMacdRange(alignedModels.getValue(pane.id), plotViewport)
+    val automaticRanges = remember(panes, candles, alignedModels, plotViewport) {
+        panes.associate { pane ->
+            pane.id to if (pane.id == BTC_CHART_ID) chartPriceRange(candles, plotViewport)
+            else chartMacdRange(alignedModels.getValue(pane.id), plotViewport)
+        }
     }
     val ranges = automaticRanges.mapValues { (id, range) -> scales[id]?.range(range) ?: range }
     val priceRange = ranges[BTC_CHART_ID]
@@ -293,10 +302,9 @@ private fun InteractiveModelCanvas(candles: List<PriceCandle>, times: List<Long>
             DiagnosticField.Entries to entries.toLong(), DiagnosticField.Stops to stops.toLong()), throttle = true)
     }
     val currentViewport by rememberUpdatedState(viewport)
-    val currentInspecting by rememberUpdatedState(inspecting)
+    val currentInspecting by rememberUpdatedState(cursor != null)
     val currentOnWindow by rememberUpdatedState(onWindow)
-    val currentOnInspect by rememberUpdatedState(onInspect)
-    val currentOnClearInspection by rememberUpdatedState(onClearInspection)
+    val currentOnCursor by rememberUpdatedState(onCursor)
     val currentOnLatest by rememberUpdatedState(onLatest)
     val currentOnFocus by rememberUpdatedState(onFocus)
     val currentPanes by rememberUpdatedState(panes)
@@ -307,11 +315,18 @@ private fun InteractiveModelCanvas(candles: List<PriceCandle>, times: List<Long>
     }
     val currentOnGestureTrace by rememberUpdatedState(onGestureTrace)
     val currentTotal by rememberUpdatedState(times.size)
+    val currentStart by rememberUpdatedState(times.first())
     var touchedPane by remember(interactionKey, focused) { mutableStateOf(panes.first().id) }
-    fun inspect(x: Float, width: Float) {
+    var pointerCount by remember(interactionKey) { mutableIntStateOf(0) }
+    fun inspect(point: Offset, width: Float, delta: Offset? = null) {
         val fullWidth = width.coerceAtLeast(1f)
-        currentViewport.forPlot(fullWidth, chartContentWidth(fullWidth, trailingSpace))
-            .indexAt((x / fullWidth).toDouble(), currentTotal)?.let(currentOnInspect)
+        val currentPlot = currentViewport.forPlot(fullWidth, chartContentWidth(fullWidth, trailingSpace))
+        val start = currentStart
+        val activePanes = currentPanes
+        currentOnCursor { existing ->
+            val moved = delta?.let { existing?.dragged(currentPlot, start, fullWidth, activePanes, it.x, it.y) }
+            moved ?: ChartCursor.at(currentPlot, start, (point.x / fullWidth).toDouble(), activePanes.paneAt(point.y), point.y)
+        }
     }
     val gestures = Modifier
         // Observe without consuming. Start/end records compare total physical movement
@@ -319,6 +334,7 @@ private fun InteractiveModelCanvas(candles: List<PriceCandle>, times: List<Long>
         .pointerInput(interactionKey) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                pointerCount = 1
                 val started = android.os.SystemClock.uptimeMillis()
                 val width = chartContentWidth(size.width.toFloat(), trailingSpace)
                 var panX = 0.0; var panY = 0.0; var zoom = 1.0; var events = 0L; var pointers = 1L
@@ -331,10 +347,12 @@ private fun InteractiveModelCanvas(candles: List<PriceCandle>, times: List<Long>
                         panX += pan.x / width; panY += pan.y / size.height.coerceAtLeast(1).toDouble()
                         zoom = (zoom * event.calculateZoom()).coerceIn(0.000001, 1_000_000.0)
                         events++
-                        pointers = maxOf(pointers, event.changes.count { it.pressed }.toLong())
+                        pointerCount = event.changes.count { it.pressed }
+                        pointers = maxOf(pointers, pointerCount.toLong())
                     } while (event.changes.any { it.pressed })
                     phase = 1L
                 } finally {
+                    pointerCount = 0
                     currentOnGestureTrace(mapOf(DiagnosticField.Phase to phase,
                         DiagnosticField.PanX to (panX * 1_000_000).toLong(), DiagnosticField.PanY to (panY * 1_000_000).toLong(),
                         DiagnosticField.Zoom to (zoom * 1_000_000).toLong(), DiagnosticField.Count to events,
@@ -344,19 +362,23 @@ private fun InteractiveModelCanvas(candles: List<PriceCandle>, times: List<Long>
         }
         .pointerInput(interactionKey) {
             detectTapGestures(onPress = { touchedPane = currentPanes.paneAt(it.y).id },
-                onTap = { if (currentInspecting) currentOnClearInspection() else inspect(it.x, size.width.toFloat()) },
+                onTap = { if (currentInspecting) currentOnCursor { null } else inspect(it, size.width.toFloat()) },
                 onDoubleTap = { currentOnFocus(currentPanes.paneAt(it.y).id) })
         }
         .pointerInput(interactionKey) {
-            detectDragGesturesAfterLongPress(onDragStart = { inspect(it.x, size.width.toFloat()) }) { change, _ ->
-                change.consume(); inspect(change.position.x, size.width.toFloat())
+            detectDragGesturesAfterLongPress(onDragStart = {
+                if (!currentInspecting) inspect(it, size.width.toFloat())
+            }) { change, delta ->
+                change.consume()
+                inspect(change.position, size.width.toFloat(), delta)
             }
         }
         .pointerInput(interactionKey) {
             detectTransformGestures { centroid, pan, zoom, _ ->
                 val width = chartContentWidth(size.width.toFloat(), trailingSpace)
-                if (currentInspecting && abs(zoom - 1f) < 0.001f) inspect(centroid.x + pan.x, size.width.toFloat())
-                else {
+                if (currentInspecting && pointerCount == 1) {
+                    inspect(centroid + pan, size.width.toFloat(), pan)
+                } else {
                     val total = currentTotal
                     val panFraction = (pan.x / width).toDouble()
                     val anchor = (centroid.x.coerceIn(0f,size.width.toFloat()) / width).toDouble()
@@ -372,7 +394,7 @@ private fun InteractiveModelCanvas(candles: List<PriceCandle>, times: List<Long>
         }
     Canvas(Modifier.matchParentSize().semantics {
         contentDescription = "Chart panes: ${paneTitles.values.joinToString()}. Double tap a pane to expand or restore it. " +
-            "Pinch to zoom, drag to pan. Tap to toggle the crosshair or hold to inspect. Drag a right axis to scale its pane."
+            "Pinch to zoom. Drag to pan or move the active crosshair. Tap to toggle it or hold to inspect. Drag a right axis to scale its pane."
         customActions = paneTitles.map { (id, title) ->
             CustomAccessibilityAction(if (focused == null) "Expand $title" else "Show all chart panes") {
                 onFocus(id)
@@ -385,6 +407,7 @@ private fun InteractiveModelCanvas(candles: List<PriceCandle>, times: List<Long>
         val visibleIndices = plotViewport.visibleIndices(times.size)
         val from = visibleIndices.first
         val step = right / plotViewport.count.toFloat()
+        val cursorX = cursor?.x(plotViewport, times.first(), right)?.takeIf { it in 0f..right }
         fun x(index: Int) = plotViewport.candleX(index, right)
         val shownCandles = chartVisible(candles, plotViewport)
         val stops = if (candles.isEmpty()) emptyList() else annotations.mapNotNull { trade ->
@@ -396,6 +419,17 @@ private fun InteractiveModelCanvas(candles: List<PriceCandle>, times: List<Long>
         val dashed = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
         fun label(text: String, left: Float, top: Float, color: Color = colors.onSurfaceVariant) {
             drawText(measurer, text, topLeft = Offset(left, top), style = labelStyle.copy(color = color))
+        }
+        fun drawCursorValue(pane: StrategyChartPane, range: ChartRange, top: Float, bottom: Float, decimals: Int) {
+            if (cursorX == null) return
+            val y = cursor?.y(pane) ?: return
+            drawLine(colors.onSurfaceVariant, Offset(0f, y), Offset(right, y), pathEffect = dashed)
+            val value = range.high - (range.high - range.low) * ((y - top) / (bottom - top))
+            val text = measurer.measure(chartNumber(value, decimals), labelStyle.copy(color = colors.onPrimary))
+            val height = minOf(pane.height, text.size.height + 6.dp.toPx())
+            val badgeTop = (y - height / 2).coerceIn(pane.top, (pane.bottom - height).coerceAtLeast(pane.top))
+            drawRect(colors.primary, Offset(right, badgeTop), Size(size.width - right, height))
+            drawText(text, topLeft = Offset(right + 6.dp.toPx(), badgeTop + (height - text.size.height) / 2))
         }
         val firstTick = floor(plotViewport.first).toInt()
         listOf(firstTick, floor(plotViewport.first + plotViewport.count / 2).toInt(), ceil(plotViewport.first + plotViewport.count).toInt() - 1)
@@ -486,17 +520,6 @@ private fun InteractiveModelCanvas(candles: List<PriceCandle>, times: List<Long>
                     drawText(text, topLeft = rect.topLeft + Offset(4.dp.toPx(), 3.dp.toPx()))
                 }
             }
-            inspectionIndex?.let { index ->
-                val xx = x(index).coerceIn(0f, right)
-                candles.getOrNull(index)?.let { selected ->
-                    val yy = priceY(selected.close)
-                    if (yy in priceTop..priceBottom) {
-                        drawLine(colors.onSurfaceVariant, Offset(0f, yy), Offset(right, yy), pathEffect = dashed)
-                        drawCircle(colors.primary, 3.dp.toPx(), Offset(xx, yy))
-                        axisBadge(chartNumber(selected.close), yy, colors.primary, colors.onPrimary)
-                    }
-                }
-            }
             val badgeHeight = measurer.measure("0", labelStyle).size.height + 6.dp.toPx()
             val centers = priceLabelCenters(badges.map { it.y }, badgeHeight, priceTop, priceBottom)
             badges.forEachIndexed { index, badge ->
@@ -508,6 +531,7 @@ private fun InteractiveModelCanvas(candles: List<PriceCandle>, times: List<Long>
                 drawText(measurer, badge.text, topLeft = Offset(right + 6.dp.toPx(), center - badgeHeight / 2 + 3.dp.toPx()),
                     style = labelStyle.copy(color = badge.foreground))
             }
+            drawCursorValue(pane, priceScale, priceTop, priceBottom, decimals = 2)
         }
 
         for (pane in panes.filter { it.id != BTC_CHART_ID }) {
@@ -518,7 +542,8 @@ private fun InteractiveModelCanvas(candles: List<PriceCandle>, times: List<Long>
             val macdBottom = pane.bottom - minOf(7.dp.toPx(), pane.height * 0.10f)
             fun macdY(value: Double) = macdTop + (macdBottom - macdTop) * indicatorRange.fraction(value)
             if (pane.top > 0f) drawLine(colors.outlineVariant, Offset(0f, pane.top), Offset(size.width, pane.top))
-            val legend = "${strategyLabel(pane.id)} · MACD" + if (pane.id in staleModels) " · Stale" else ""
+            val sourceLabel = if (pane.id in publicModels) "Spot close MACD" else "MACD"
+            val legend = "${strategyLabel(pane.id)} · $sourceLabel" + if (pane.id in staleModels) " · Stale" else ""
             clipRect(0f, pane.top, right, pane.bottom) {
                 label(legend, 8.dp.toPx(), pane.top + 2.dp.toPx())
             }
@@ -551,7 +576,7 @@ private fun InteractiveModelCanvas(candles: List<PriceCandle>, times: List<Long>
                 curve(colors.primary) { it.macd }; curve(colors.secondary) { it.signal }
             }
 
-            val point = if (inspectionIndex != null) aligned[inspectionIndex] else aligned.lastOrNull { it != null }
+            val point = if (cursor != null) inspectionIndex?.let(aligned::get) else aligned.lastOrNull { it != null }
             if (point != null && pane.height >= 45.dp.toPx()) {
                 val badgeHeight = measurer.measure("0", labelStyle).size.height + 4.dp.toPx()
                 val values = listOf(point.macd to colors.primary, point.signal to colors.secondary,
@@ -570,22 +595,14 @@ private fun InteractiveModelCanvas(candles: List<PriceCandle>, times: List<Long>
                     label("No MACD for these candles", 8.dp.toPx(), macdTop)
                 }
             }
-            inspectionIndex?.let { index ->
-                aligned[index]?.let { selected ->
-                    clipRect(0f, macdTop, right, macdBottom) {
-                        drawCircle(colors.primary, 3.dp.toPx(), Offset(x(index), macdY(selected.macd)))
-                        drawCircle(colors.secondary, 2.5.dp.toPx(), Offset(x(index), macdY(selected.signal)))
-                    }
-                }
-            }
+            drawCursorValue(pane, indicatorRange, macdTop, macdBottom, decimals = 1)
         }
 
-        inspectionIndex?.let { index ->
-            val xx = x(index).coerceIn(0f, right)
-            drawLine(colors.onSurfaceVariant, Offset(xx, 0f), Offset(xx, plotHeight), pathEffect = dashed)
-            val text = measurer.measure(chartTime(times[index], "dd MMM HH:mm"), labelStyle.copy(color = colors.onPrimary))
+        if (cursor != null && cursorX != null) {
+            drawLine(colors.onSurfaceVariant, Offset(cursorX, 0f), Offset(cursorX, plotHeight), pathEffect = dashed)
+            val text = measurer.measure(chartTime(cursor.time.toLong(), "dd MMM HH:mm"), labelStyle.copy(color = colors.onPrimary))
             val width = text.size.width + 10.dp.toPx()
-            val left = (xx - width / 2).coerceIn(0f, (right - width).coerceAtLeast(0f))
+            val left = (cursorX - width / 2).coerceIn(0f, (right - width).coerceAtLeast(0f))
             drawRect(colors.primary, Offset(left, plotHeight + 3.dp.toPx()), Size(width, 23.dp.toPx()))
             drawText(text, topLeft = Offset(left + 5.dp.toPx(), plotHeight + 7.dp.toPx()))
         }

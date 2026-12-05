@@ -27,9 +27,13 @@ internal data class ChangelogChange(val category: ChangelogCategory, val descrip
 // package supplies the version; release workflow version numbers are dynamic.
 internal val appChangelog = listOf(
     ChangelogChange(ChangelogCategory.NewFeatures,
-        "See BTC candles and all three MACD models together. Double-tap any pane to expand it or return to the stack."),
+        "Choose Black in Settings for pure-black backgrounds and subtly raised cards."),
     ChangelogChange(ChangelogCategory.Improvements,
-        "A compact chart toolbar keeps rotation and refresh within reach, with less space taken up by controls."),
+        "The fullscreen crosshair moves freely across time and price or MACD values, including between candles."),
+    ChangelogChange(ChangelogCategory.BugFixes,
+        "All three MACD panes can use Spot close MACD to cover the full BTC candle history when bot chart history is unavailable."),
+    ChangelogChange(ChangelogCategory.BugFixes,
+        "Entry arrows, stop-loss lines and the forming candle stay visible through refresh when the device clock is slightly behind."),
 )
 
 @Composable

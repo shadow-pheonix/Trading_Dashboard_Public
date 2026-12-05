@@ -1,6 +1,7 @@
 package com.shadowpheonix.tradingdashboard
 
 import android.content.Context
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LocalContentColor
@@ -8,12 +9,14 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 
 enum class Appearance(val label: String) {
-    Light("Light"), Dark("Dark"), System("Use device setting");
+    Light("Light"), Dark("Dark"), Black("Black"), System("Use device setting");
 
-    fun isDark(systemDark: Boolean): Boolean = this == Dark || (this == System && systemDark)
+    fun isDark(systemDark: Boolean): Boolean = this == Dark || this == Black || (this == System && systemDark)
 
     companion object {
         fun fromSaved(value: String?): Appearance = entries.find { it.name == value } ?: Light
@@ -37,7 +40,7 @@ class AppearanceStore(private val preferences: AppearancePreferences) {
     fun save(value: Appearance) { check(preferences.write(value.name)) }
 }
 
-internal fun dashboardColors(dark: Boolean) = if (dark) darkColorScheme(
+private val darkDashboardColors = darkColorScheme(
     primary = Color(0xFF9DB8FF), onPrimary = Color(0xFF122C67),
     primaryContainer = Color(0xFF243E70), onPrimaryContainer = Color(0xFFDCE6FF),
     secondary = Color(0xFF6DD6AE), onSecondary = Color(0xFF003826),
@@ -54,7 +57,22 @@ internal fun dashboardColors(dark: Boolean) = if (dark) darkColorScheme(
     surfaceDim = Color(0xFF0C1422), surfaceBright = Color(0xFF304058), surfaceContainerLowest = Color(0xFF08101B),
     surfaceContainer = Color(0xFF19263B), surfaceContainerHigh = Color(0xFF203049),
     surfaceContainerHighest = Color(0xFF293B54), surfaceContainerLow = Color(0xFF111C2D),
-) else lightColorScheme(
+)
+
+private val blackDashboardColors = darkDashboardColors.copy(
+    background = Color.Black, onBackground = Color(0xFFF4F4F4),
+    surface = Color(0xFF080808), onSurface = Color(0xFFF4F4F4),
+    surfaceVariant = Color(0xFF141414), onSurfaceVariant = Color(0xFFB6B6B6),
+    outline = Color(0xFF858585), outlineVariant = Color(0xFF303030),
+    inverseSurface = Color(0xFFF4F4F4), inverseOnSurface = Color(0xFF141414),
+    primaryContainer = Color(0xFF1A1A1A), tertiaryContainer = Color(0xFF202020),
+    surfaceDim = Color.Black, surfaceBright = Color(0xFF292929),
+    surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xFF080808),
+    surfaceContainer = Color(0xFF111111), surfaceContainerHigh = Color(0xFF181818),
+    surfaceContainerHighest = Color(0xFF222222), surfaceTint = Color.Transparent,
+)
+
+private val lightDashboardColors = lightColorScheme(
     primary = Color(0xFF315CDB), onPrimary = Color.White,
     primaryContainer = Color(0xFFDDE6FF), onPrimaryContainer = Color(0xFF142C65),
     secondary = Color(0xFF06764F), onSecondary = Color.White,
@@ -73,10 +91,23 @@ internal fun dashboardColors(dark: Boolean) = if (dark) darkColorScheme(
     surfaceContainerHighest = Color(0xFFE4EAF2), surfaceContainerLow = Color(0xFFF8FAFD),
 )
 
+internal fun dashboardColors(appearance: Appearance, systemDark: Boolean) = when {
+    appearance == Appearance.Black -> blackDashboardColors
+    appearance.isDark(systemDark) -> darkDashboardColors
+    else -> lightDashboardColors
+}
+
+internal val LocalBlackTheme = compositionLocalOf { false }
+
+@Composable
+internal fun Modifier.dashboardPlotBackground(): Modifier =
+    if (LocalBlackTheme.current) background(MaterialTheme.colorScheme.background) else this
+
 @Composable
 internal fun DashboardTheme(appearance: Appearance = Appearance.Light, content: @Composable () -> Unit) {
-    val colors = dashboardColors(appearance.isDark(isSystemInDarkTheme()))
+    val colors = dashboardColors(appearance, isSystemInDarkTheme())
     MaterialTheme(colorScheme = colors) {
-        CompositionLocalProvider(LocalContentColor provides colors.onBackground, content = content)
+        CompositionLocalProvider(LocalContentColor provides colors.onBackground,
+            LocalBlackTheme provides (appearance == Appearance.Black), content = content)
     }
 }

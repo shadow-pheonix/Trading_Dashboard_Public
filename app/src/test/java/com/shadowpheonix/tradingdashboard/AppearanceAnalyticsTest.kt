@@ -32,6 +32,8 @@ class AppearanceAnalyticsTest {
         }
         assertFalse(Appearance.Light.isDark(true))
         assertTrue(Appearance.Dark.isDark(false))
+        assertTrue(Appearance.Black.isDark(false))
+        assertTrue(Appearance.Black.isDark(true))
         assertFalse(Appearance.System.isDark(false))
         assertTrue(Appearance.System.isDark(true))
         prefs.value = "invalid"
@@ -48,12 +50,12 @@ class AppearanceAnalyticsTest {
         val connection = Connection("id", "Main", DASHBOARD_URL, "synthetic-key")
         val original = DashboardState(connections = listOf(connection), activeId = "id",
             page = Page.Analytics, period = "1Y", account = "M2", mode = "edge")
-        val changed = original.copy(appearance = Appearance.Dark)
+        val changed = original.copy(appearance = Appearance.Black)
         assertEquals(original.query, changed.query)
         assertEquals(original.connections, changed.connections)
         assertFalse(changed.showConnectionForm)
         assertEquals(DashboardQuery("All", "all", "real"), changed.withPage(Page.Dashboard).query)
-        assertEquals(Appearance.Dark, changed.withPage(Page.Dashboard).appearance)
+        assertEquals(Appearance.Black, changed.withPage(Page.Dashboard).appearance)
     }
 
     private fun contrast(first: Color, second: Color): Double {
@@ -62,18 +64,33 @@ class AppearanceAnalyticsTest {
         return (maxOf(a, b) + 0.05) / (minOf(a, b) + 0.05)
     }
 
-    @Test fun lightAndDarkTextAndFinancialColorsHaveReadableContrast() {
-        listOf(false, true).forEach { dark ->
-            val colors = dashboardColors(dark)
+    @Test fun allPalettesHaveReadableTextAndFinancialColors() {
+        Appearance.entries.forEach { appearance ->
+            val colors = dashboardColors(appearance, systemDark = false)
             listOf(colors.surface, colors.background, colors.surfaceVariant,
                 colors.surfaceContainer, colors.surfaceContainerLow, colors.surfaceContainerHigh).forEach { background ->
                 listOf(colors.onSurface, colors.onSurfaceVariant, colors.primary, colors.secondary, colors.error).forEach { text ->
-                    assertTrue("$dark text contrast ${contrast(text, background)}", contrast(text, background) >= 4.5)
+                    assertTrue("$appearance text contrast ${contrast(text, background)}", contrast(text, background) >= 4.5)
                 }
             }
             assertTrue(contrast(colors.primary, colors.onPrimary) >= 4.5)
         }
-        assertNotEquals(dashboardColors(false).surface, dashboardColors(true).surface)
+    }
+
+    @Test fun blackIsThirdAndUsesBlackBackgroundWithSubtlyRaisedCards() {
+        assertEquals(Appearance.Black, Appearance.entries[2])
+        val black = dashboardColors(Appearance.Black, systemDark = false)
+        assertEquals(Color.Black, black.background)
+        assertEquals(Color(0xFF080808), black.surface)
+        assertEquals(black, dashboardColors(Appearance.Black, systemDark = true))
+        val dark = dashboardColors(Appearance.Dark, systemDark = false)
+        assertNotEquals(dark.surface, black.surface)
+        assertEquals(dark.primary, black.primary)
+        assertEquals(dark.secondary, black.secondary)
+        assertEquals(dark.error, black.error)
+        assertEquals(dark, dashboardColors(Appearance.System, systemDark = true))
+        assertEquals(dashboardColors(Appearance.Light, systemDark = false),
+            dashboardColors(Appearance.System, systemDark = false))
     }
 
     @Test fun combinedTradesCountOnceAndFeesAreNotSubtractedAgain() {

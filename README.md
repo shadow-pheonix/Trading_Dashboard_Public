@@ -2,7 +2,7 @@
 
 A read-only companion for the trading bot: saved positions, strategy status,
 performance charts, monthly returns and closed-trade history. The UI
-offers saved Light, Dark and device-controlled appearance across every screen,
+offers saved Light, Dark, Black and device-controlled appearance across every screen,
 with readable profit/loss colors and bottom navigation. Kotlin + Jetpack Compose; Android 8.0 or later.
 
 ## App behavior
@@ -56,7 +56,8 @@ with readable profit/loss colors and bottom navigation. Kotlin + Jetpack Compose
   actual capital history.
 - Tap an active trade to see combined leverage and a shared recorded stop.
   These details do not verify live exchange orders.
-- Settings saves Light, Dark or Use device setting without changing login keys.
+- Settings saves Light, Dark, Black or System without changing login keys. Black
+  uses pure-black backgrounds and near-black cards.
 - Settings can [export or clear private diagnostics](docs/DIAGNOSTICS.md) for app,
   connection and chart issues. Export saves a timestamped ZIP directly to Downloads.
 - The first opening after an update shows a scrollable **What's new** popup after

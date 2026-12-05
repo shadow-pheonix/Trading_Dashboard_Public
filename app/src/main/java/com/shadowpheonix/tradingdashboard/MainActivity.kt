@@ -171,7 +171,6 @@ class MainActivity : FragmentActivity() {
                 }
             }
         }
-        val appearance = try { AppearanceStore(this).load() } catch (_: Exception) { Appearance.System }
         setContent {
             val state by lock.session.state.collectAsStateWithLifecycle()
             val updateState by updates.state.collectAsStateWithLifecycle()
@@ -180,7 +179,10 @@ class MainActivity : FragmentActivity() {
                 alertsEnabled, ::changeAlerts, alertStatus, alertHistory,
                 connectionNotifications, ::changeConnectionNotifications,
                 showChangelog = showChangelog, onDismissChangelog = ::dismissChangelog)
-            else AppLockedScreen(state, appearance, ::authenticate, ::configureScreenLock)
+            else {
+                val dashboardState by dashboard.state.collectAsStateWithLifecycle()
+                AppLockedScreen(state, dashboardState.appearance, ::authenticate, ::configureScreenLock)
+            }
         }
     }
 

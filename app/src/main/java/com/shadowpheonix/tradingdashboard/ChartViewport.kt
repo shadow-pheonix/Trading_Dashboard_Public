@@ -66,6 +66,34 @@ internal data class StrategyChartPane(val id: String, val top: Float, val bottom
     val height get() = bottom - top
 }
 
+/** The crosshair has its own coordinates. Candle selection is only for data readouts. */
+internal data class ChartCursor(val time: Double, val paneId: String, val paneFraction: Float) {
+    fun x(viewport: ChartViewport, start: Long, width: Float): Float =
+        (((time - start) / MACD_INTERVAL + 0.5 - viewport.first) / viewport.count * width).toFloat()
+
+    fun y(pane: StrategyChartPane): Float? =
+        if (pane.id == paneId) pane.top + pane.height * paneFraction else null
+
+    fun sampleIndex(start: Long, total: Int): Int? =
+        floor((time - start) / MACD_INTERVAL + 0.5).toInt().takeIf { it in 0 until total }
+
+    fun dragged(viewport: ChartViewport, start: Long, width: Float, panes: List<StrategyChartPane>,
+                dx: Float, dy: Float): ChartCursor? {
+        val pane = panes.firstOrNull { it.id == paneId } ?: return null
+        val nextY = pane.top + pane.height * paneFraction + dy
+        return at(viewport, start, ((x(viewport, start, width) + dx) / width).toDouble(),
+            panes.paneAt(nextY), nextY)
+    }
+
+    companion object {
+        fun at(viewport: ChartViewport, start: Long, xFraction: Double, pane: StrategyChartPane, y: Float): ChartCursor {
+            val slot = viewport.first + viewport.count * xFraction.coerceIn(0.0, 1.0) - 0.5
+            return ChartCursor(start + slot * MACD_INTERVAL, pane.id,
+                ((y - pane.top) / pane.height).coerceIn(0f, 1f))
+        }
+    }
+}
+
 internal fun strategyChartPanes(height: Float, focused: String?): List<StrategyChartPane> {
     val plotHeight = height.coerceAtLeast(1f)
     if (focused != null) return listOf(StrategyChartPane(focused, 0f, plotHeight))

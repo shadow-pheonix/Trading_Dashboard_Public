@@ -4,6 +4,35 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ChartViewportTest {
+    @Test fun crosshairMovesWithinACandleAndBetweenPanesWithoutSnapping() {
+        val start = 1800000000000L
+        val viewport = ChartViewport(20.0, 40.0).forPlot(500f, 400f)
+        val panes = strategyChartPanes(400f, null)
+        val first = ChartCursor.at(viewport, start, 0.2, panes.first(), 100f)
+        val second = requireNotNull(first.dragged(viewport, start, 500f, panes, 3f, 20f))
+
+        assertEquals(100f, first.x(viewport, start, 500f), 0.001f)
+        assertEquals(103f, second.x(viewport, start, 500f), 0.001f)
+        assertEquals(120f, requireNotNull(second.y(panes.first())), 0.001f)
+        assertEquals(first.sampleIndex(start, 96), second.sampleIndex(start, 96))
+
+        val acrossPanes = requireNotNull(second.dragged(viewport, start, 500f, panes, 0f, 80f))
+        assertEquals("M1", acrossPanes.paneId)
+        assertNull(acrossPanes.y(panes.first()))
+        assertEquals(200f, requireNotNull(acrossPanes.y(panes[1])), 0.001f)
+        assertEquals(second.time, acrossPanes.time, 1.0)
+    }
+
+    @Test fun crosshairCanInspectEmptyTimeAndRetainsPositionAcrossHistoryRollover() {
+        val start = 1800000000000L
+        val viewport = ChartViewport.latest(96).forPlot(500f, 400f)
+        val pane = strategyChartPanes(400f, BTC_CHART_ID).single()
+        val cursor = ChartCursor.at(viewport, start, 0.9, pane, 150f)
+        assertEquals(450f, cursor.x(viewport, start, 500f), 0.001f)
+        assertNull(cursor.sampleIndex(start, 96))
+        assertEquals(450f, cursor.x(viewport.copy(first = viewport.first - 1), start + MACD_INTERVAL, 500f), 0.001f)
+    }
+
     @Test fun consecutiveInputsUseLatestWindowEvenBeforeAnotherRender() {
         val times = (0..511).map { 1800000000000L + it * MACD_INTERVAL }
         val rendered = ChartWindow().viewport(times, 180.0)

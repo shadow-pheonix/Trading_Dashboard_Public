@@ -6,6 +6,47 @@ import org.junit.Test
 import java.nio.file.Files
 
 class LiveChartTest {
+    @Test fun publicSpotHistoryFillsEveryPriceSlotWithoutReplacingTheBotCapture() {
+        val snapshot = value().copy(chartMacdSource = "binance_spot_closed")
+        validateMacd(snapshot)
+        for (id in STRATEGY_MACD_IDS) {
+            assertTrue(publicChartMacd(snapshot, id))
+            assertEquals(96, snapshot.models.single { it.id == id }.points.size)
+            val candles = chartCandles(snapshot, now)
+            val aligned = alignedMacd(candles.map { it.timestamp }, chartModel(snapshot, id, now))
+            assertEquals(512, aligned.count { it != null })
+            assertEquals(candles.first().timestamp, aligned.first()!!.timestamp)
+            assertEquals(candles.last().timestamp, aligned.last()!!.timestamp)
+        }
+        val saved = snapshot.withoutLivePreview()
+        assertTrue(publicChartMacd(saved, "M1"))
+        assertEquals(511, previewMacdModel(saved, "M1")!!.points.size)
+        assertThrows(IllegalArgumentException::class.java) { validateMacd(snapshot.copy(chartMacdSource = "unknown")) }
+    }
+
+    @Test fun serverChartClockPreventsOverlayAndFormingCandleFlickerOnEveryRefresh() {
+        val trade = ChartTradeAnnotation("a".repeat(24), "M1", "A", "SHORT", current - MACD_INTERVAL,
+            100.0, 180.0, "confirmed")
+        var state = DashboardState()
+        repeat(3) { index ->
+            val stamp = now + index * 5_000
+            val snapshot = value().copy(generatedAt = stamp, candleSampledAt = stamp,
+                tradeAnnotations = listOf(trade), annotationStatus = "ok", annotationSampledAt = stamp)
+            state = state.withMacdSnapshot(snapshot, receivedAt = stamp - 600)
+            assertFalse(formingIsFresh(snapshot, state.now))
+            assertTrue(visibleTradeAnnotations(snapshot, BTC_CHART_ID, state.now, false).isEmpty())
+            assertTrue(formingIsFresh(snapshot, state.chartNow))
+            assertEquals(listOf(trade), visibleTradeAnnotations(snapshot, BTC_CHART_ID, state.chartNow, false))
+        }
+        val live = state.macd!!
+        val expired = state.copy(now = state.now + 90_001)
+        assertFalse(formingIsFresh(live, expired.chartNow))
+        assertTrue(visibleTradeAnnotations(live, BTC_CHART_ID, expired.chartNow, false).isEmpty())
+        val closed = live.copy(tradeAnnotations = emptyList())
+        state = state.withMacdSnapshot(closed, receivedAt = state.now)
+        assertTrue(visibleTradeAnnotations(closed, BTC_CHART_ID, state.chartNow, false).isEmpty())
+    }
+
     private val now=1800000000000L
     private val current=now/MACD_INTERVAL*MACD_INTERVAL
     private val connection=Connection("main","Main","https://dashboard.example.test","x".repeat(43))

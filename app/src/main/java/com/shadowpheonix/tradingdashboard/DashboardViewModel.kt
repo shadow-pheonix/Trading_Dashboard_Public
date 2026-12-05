@@ -45,6 +45,7 @@ data class DashboardState(
     val macdError: String? = null,
     val macdCached: Boolean = false,
     val macdRefreshing: Boolean = false,
+    val macdReceivedAt: Long? = null,
     val addKeyRequested: Boolean = false,
     val refreshing: Boolean = false,
     val connecting: Boolean = false,
@@ -67,6 +68,12 @@ data class DashboardState(
         if (connectionHealthy && btcTickerIsFresh(btcTicker, now)) btcPriceDirection else BtcPriceDirection.Unknown
     val query: DashboardQuery get() = queryFor(page, period, account, mode)
     val followLive: Boolean get() = page != Page.Analytics
+    internal val chartNow: Long get() {
+        val chart = macd ?: return now
+        val receivedAt = macdReceivedAt?.takeUnless { macdCached } ?: return now
+        val elapsed = (now - receivedAt).coerceAtLeast(0)
+        return chart.generatedAt + elapsed.coerceAtMost(Long.MAX_VALUE - chart.generatedAt)
+    }
     fun withPage(nextPage: Page): DashboardState {
         val next = copy(page = nextPage)
         return if (next.query == query && (next.followLive == followLive || query != liveQuery)) next else next.forQuery()
@@ -84,9 +91,9 @@ data class DashboardState(
     fun withLiveSnapshot(value: DashboardSnapshot): DashboardState = copy(liveSnapshot = value,
         snapshot = if (query == liveQuery && followLive) value else snapshot).withBtcTicker(value.btcTicker)
     internal fun withMacdSnapshot(value: MacdSnapshot, receivedAt: Long = System.currentTimeMillis()): DashboardState =
-        // Publish the receipt clock with the response: the one-second ticker can
-        // precede its sample time, briefly hiding the live candle and active stops.
-        copy(macd = value, macdError = null, macdCached = false, now = receivedAt)
+        // Market and trade samples use the server clock. The phone advances
+        // that clock from receipt without treating clock skew as future data.
+        copy(macd = value, macdError = null, macdCached = false, now = receivedAt, macdReceivedAt = receivedAt)
     fun forQuery(): DashboardState = copy(snapshot =
         (if (query == liveQuery && followLive) liveSnapshot else filteredSnapshot)?.takeIf {
             it.period == query.period && it.selectedModel == query.model && it.historyMode == query.mode })
@@ -117,7 +124,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         },
         onError = { error -> mutable.update { it.copy(macdError = error, macdCached = false) } },
         cache = MacdCacheStore(java.io.File(application.filesDir, "macd-charts")),
-        onCached = { value -> mutable.update { it.copy(macd = value, macdError = null, macdCached = true) } },
+        onCached = { value -> mutable.update { it.copy(macd = value, macdError = null, macdCached = true, macdReceivedAt = null) } },
         onRefreshing = { mutable.update { it.copy(macdError = null) } },
         forceFetch = { api.macd(it, force = true) },
         onFetching = { busy -> mutable.update { it.copy(macdRefreshing = busy) } })

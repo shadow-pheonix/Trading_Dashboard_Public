@@ -37,7 +37,7 @@ internal fun previewMacdPoints(model: MacdModel, plotWidthDp: Float): List<MacdP
     model.points.takeLast(maxOf(96, previewCandleCount(plotWidthDp)))
 
 @Composable
-fun MacdChart(model: MacdModel?, stale: Boolean, loading: Boolean) {
+fun MacdChart(model: MacdModel?, stale: Boolean, loading: Boolean, publicFallback: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     if (model == null) {
         Text(if (loading) "Loading closed-candle indicators…" else "MACD data unavailable. Refresh to retry.",
@@ -70,9 +70,10 @@ fun MacdChart(model: MacdModel?, stale: Boolean, loading: Boolean) {
         }
     }
     Text("EMA ${model.fastPeriod} − ${model.slowPeriod} · Signal EMA ${model.signalPeriod}" +
+        (if (publicFallback) " · Spot close MACD" else "") +
         if (stale) " · Stale" else "", fontSize = 11.sp,
         color = if (stale) negative else colors.onSurfaceVariant)
-    Canvas(Modifier.fillMaxWidth().height(168.dp)
+    Canvas(Modifier.fillMaxWidth().height(168.dp).dashboardPlotBackground()
         .semantics { contentDescription = "${model.id} MACD ${macdNumber(point.macd)}, signal EMA ${macdNumber(point.signal)}, histogram ${macdNumber(point.histogram)}. Tap or drag to inspect closed candles." }
         .pointerInput(model.id, points.first().timestamp) {
             detectTapGestures { selectedTime = points[(it.x / size.width * points.lastIndex).roundToInt().coerceIn(points.indices)].timestamp }

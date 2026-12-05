@@ -75,6 +75,8 @@ private val Line: Color
     @Composable get() = MaterialTheme.colorScheme.outlineVariant
 private val CardSurface: Color
     @Composable get() = MaterialTheme.colorScheme.surface
+private val BlackThemeCardBorder: BorderStroke?
+    @Composable get() = if (LocalBlackTheme.current) BorderStroke(1.dp, Line.copy(alpha = 0.7f)) else null
 private val Numeric = TextStyle(fontFeatureSettings = "tnum")
 private val CardShape = RoundedCornerShape(22.dp)
 private val HomeCardShape = RoundedCornerShape(24.dp)
@@ -131,9 +133,10 @@ fun DashboardApp(vm: DashboardViewModel, appLockEnabled: Boolean = true, appLock
         } else if (strategyChartOpen && state.page == Page.Strategies && state.active != null) {
             ModelChartScreen(state, { strategyChartOpen = false }, vm::refreshChart)
         } else savedScreens.SaveableStateProvider("dashboard") {
+            val navigationColor = if (LocalBlackTheme.current) Backdrop else CardSurface
             Scaffold(containerColor = Backdrop, bottomBar = {
-                Surface(color = CardSurface, shadowElevation = 0.dp) {
-                    NavigationBar(containerColor = CardSurface, tonalElevation = 0.dp) {
+                Surface(color = navigationColor, shadowElevation = 0.dp) {
+                    NavigationBar(containerColor = navigationColor, tonalElevation = 0.dp) {
                         val icons = listOf(Icons.Outlined.Dashboard, Icons.Outlined.BarChart, Icons.Outlined.History,
                             Icons.Outlined.Insights, Icons.Outlined.Settings)
                         Page.entries.forEachIndexed { i, page ->
@@ -367,7 +370,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.strategyItems(state: 
         "MACD · Bot-calculated spot candles" else "MACD · 15-minute spot candles") }
     if (state.macdCached) item { Text("Saved chart · refreshing", color = Muted, fontSize = 12.sp) }
     state.macdError?.let { message -> item { Text(message, color = Red, fontSize = 12.sp) } }
-    item(key = "spot-candles") { CandlePreview(state.macd, state.now, state.macdCached, state.macdError != null, onOpen = onStrategyChart) }
+    item(key = "spot-candles") { CandlePreview(state.macd, state.chartNow, state.macdCached, state.macdError != null, onOpen = onStrategyChart) }
     items(STRATEGY_MACD_IDS, key = { "strategy-$it" }) { model ->
         val strategy = state.snapshot?.strategies?.find { it.id == model }
         Panel {
@@ -382,8 +385,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.strategyItems(state: 
                 Icon(Icons.Outlined.OpenInFull, contentDescription = null, tint = Blue, modifier = Modifier.size(17.dp))
             }
             MacdChart(previewMacdModel(state.macd, model),
-                stale = state.macdError != null || previewMacdIsStale(state.macd, model, state.now),
-                loading = state.macd == null && state.macdError == null || state.macd?.status == "loading")
+                stale = state.macdError != null || previewMacdIsStale(state.macd, model, state.chartNow),
+                loading = state.macd == null && state.macdError == null || state.macd?.status == "loading",
+                publicFallback = publicChartMacd(state.macd, model))
         }
     }
 }
@@ -412,10 +416,10 @@ private fun PnlCard(snapshot: DashboardSnapshot) {
     val metrics = snapshot.metrics
     val total = metrics.realizedPnl
     val surface = CardSurface
-    val start = Blue.copy(alpha = 0.18f).compositeOver(surface)
-    val end = Blue.copy(alpha = 0.05f).compositeOver(surface)
-    Surface(shape = CardShape, modifier = Modifier.fillMaxWidth(), color = surface) {
-        Column(Modifier.background(Brush.linearGradient(listOf(start, end))).padding(20.dp),
+    val fill = if (LocalBlackTheme.current) Modifier else Modifier.background(Brush.linearGradient(listOf(
+        Blue.copy(alpha = 0.18f).compositeOver(surface), Blue.copy(alpha = 0.05f).compositeOver(surface))))
+    Surface(shape = CardShape, modifier = Modifier.fillMaxWidth(), color = surface, border = BlackThemeCardBorder) {
+        Column(fill.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row {
                 Text(if (snapshot.historyMode == "edge") "Backtest P&L" else "Realized P&L", fontWeight = FontWeight.Bold, fontSize = 17.sp, modifier = Modifier.weight(1f))
@@ -597,7 +601,7 @@ internal fun CurveCard(snapshot: DashboardSnapshot, fullscreen: Boolean = false,
                 }
             }
             Row(Modifier.fillMaxWidth().then(if (fullscreen) Modifier.weight(0.7f) else Modifier.height(210.dp)), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Canvas(Modifier.weight(1f).fillMaxHeight().semantics {
+                Canvas(Modifier.weight(1f).fillMaxHeight().dashboardPlotBackground().semantics {
                     contentDescription = "$title, ${sampleDate(inspected.timestamp)}, ${if (view == ChartView.NormalizedEquity) equityPercent(inspected.value) else number(inspected.value)}"
                 }.then(inspection)) {
                     val inset = 6.dp.toPx()
@@ -661,7 +665,7 @@ internal fun CurveCard(snapshot: DashboardSnapshot, fullscreen: Boolean = false,
                 else {
                     val ddBounds = chartBounds(drawdowns.map { it.value }, true).copy(high = 0.0)
                     Row(Modifier.fillMaxWidth().then(if (fullscreen) Modifier.weight(0.3f) else Modifier.height(110.dp)), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Canvas(Modifier.weight(1f).fillMaxHeight().semantics {
+                        Canvas(Modifier.weight(1f).fillMaxHeight().dashboardPlotBackground().semantics {
                             contentDescription = "Drawdown, ${sampleDate(inspected.timestamp)}, ${chartPercentAxisLabel(drawdowns[index].value)}. Linked to equity inspection."
                         }.then(inspection)) {
                             val inset = 6.dp.toPx()
@@ -816,11 +820,14 @@ internal fun PortfolioOverviewCard(state: DashboardState) {
     val instance = balance?.instance ?: state.active?.label ?: snapshot?.instance ?: "Instance"
     val pnl = snapshot?.metrics?.unrealizedPnl
     val surface = CardSurface
-    val topGradient = Brush.linearGradient(listOf(Blue.copy(alpha = 0.16f).compositeOver(surface), surface))
-    val pnlGradient = Brush.linearGradient(listOf(Green.copy(alpha = 0.13f).compositeOver(surface), surface))
+    val black = LocalBlackTheme.current
+    val topFill = if (black) Modifier else Modifier.background(
+        Brush.linearGradient(listOf(Blue.copy(alpha = 0.16f).compositeOver(surface), surface)))
+    val pnlFill = if (black) Modifier else Modifier.background(
+        Brush.linearGradient(listOf(Green.copy(alpha = 0.13f).compositeOver(surface), surface)))
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
-    Surface(shape = HomeCardShape, modifier = Modifier.fillMaxWidth(), color = surface) {
+    Surface(shape = HomeCardShape, modifier = Modifier.fillMaxWidth(), color = surface, border = BlackThemeCardBorder) {
         BoxWithConstraints {
             // Fit complete currency values into equal columns, including system font scaling.
             val columnWidth = with(density) { ((maxWidth - 36.dp - 25.dp) / 2f - 13.dp).toPx() }
@@ -829,7 +836,7 @@ internal fun PortfolioOverviewCard(state: DashboardState) {
             }.coerceAtLeast(1)
             val numberSize = (28f * (columnWidth / widest).coerceIn(0.1f, 1f)).sp
             Column {
-                Row(Modifier.fillMaxWidth().background(topGradient).padding(18.dp).height(IntrinsicSize.Min),
+                Row(Modifier.fillMaxWidth().then(topFill).padding(18.dp).height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         OverviewLabel("BTC / USDT", Icons.Outlined.CurrencyBitcoin)
@@ -861,7 +868,7 @@ internal fun PortfolioOverviewCard(state: DashboardState) {
                     }
                 }
                 HorizontalDivider(color = Blue.copy(alpha = 0.12f))
-                Column(Modifier.fillMaxWidth().background(pnlGradient).padding(18.dp),
+                Column(Modifier.fillMaxWidth().then(pnlFill).padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OverviewLabel("Combined open P&L", Icons.Outlined.ShowChart)
                     Text(money(pnl, true, snapshot?.currency ?: "USD"), style = Numeric, fontSize = numberSize,
@@ -932,7 +939,7 @@ internal fun PositionsCard(snapshot: DashboardSnapshot) {
         }
         models.keys.filter { it != "all" }.forEach { model ->
             val positions = snapshot.positions.filter { it.accountId == model }
-            Surface(shape = HomeCardShape, color = CardSurface, modifier = Modifier.fillMaxWidth()) {
+            Surface(shape = HomeCardShape, color = CardSurface, modifier = Modifier.fillMaxWidth(), border = BlackThemeCardBorder) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     if (positions.isEmpty()) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -1026,7 +1033,7 @@ private fun PriceCell(label: String, value: Double?, modifier: Modifier, right: 
 internal fun BalancesCard(state: DashboardState) {
     val value = state.balances
     val showWallets = value?.models.orEmpty().flatMap { it.walletAllocations }.map { it.wallet }.distinct().size > 1
-    Surface(shape = HomeCardShape, color = CardSurface, modifier = Modifier.fillMaxWidth()) {
+    Surface(shape = HomeCardShape, color = CardSurface, modifier = Modifier.fillMaxWidth(), border = BlackThemeCardBorder) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             HomeHeading(homeSections[2], Icons.Outlined.AccountBalanceWallet) {
                 when {
@@ -1125,7 +1132,7 @@ internal fun AppearanceCard(appearance: Appearance, onAppearance: (Appearance) -
         }
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
             Appearance.entries.forEachIndexed { index, option ->
-                SegmentedButton(selected = appearance == option, onClick = { onAppearance(option) },
+                SegmentedButton(selected = appearance == option, onClick = { onAppearance(option) }, icon = {},
                     shape = SegmentedButtonDefaults.itemShape(index, Appearance.entries.size)) {
                     Text(if (option == Appearance.System) "System" else option.label, fontSize = 12.sp)
                 }

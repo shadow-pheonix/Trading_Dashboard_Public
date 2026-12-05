@@ -103,7 +103,7 @@ private fun PricePreviewCanvas(all: List<PriceCandle>) {
     val colors = MaterialTheme.colorScheme
     val measurer = rememberTextMeasurer()
     val axisStyle = TextStyle(color = colors.onSurfaceVariant, fontSize = 10.sp)
-    Canvas(Modifier.fillMaxWidth().height(174.dp).semantics {
+    Canvas(Modifier.fillMaxWidth().height(174.dp).dashboardPlotBackground().semantics {
         contentDescription = "BTC USDT, 15-minute candles. Last sampled price ${chartNumber(all.last().close, 2)} at ${chartTime(all.last().timestamp, "dd MMM HH:mm")}."
     }) {
         val right = (size.width - 64.dp.toPx()).coerceAtLeast(1f)

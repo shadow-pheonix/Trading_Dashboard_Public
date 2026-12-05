@@ -8,6 +8,8 @@ internal fun validMacdPoint(p: MacdPoint) = listOf(p.macd, p.signal, p.histogram
     abs(p.histogram - (p.macd - p.signal)) < 0.000001
 
 internal fun validateLiveChart(value: MacdSnapshot) {
+    require(value.chartMacdSource == null || value.chartMacdSource == "binance_spot_closed" &&
+        value.chartWindow > 96 && value.chartModels.isNotEmpty())
     require(value.chartWindow in setOf(96, 256, LIVE_CHART_CANDLES))
     if (value.chartWindow == 96) {
         require(value.formingCandle == null && value.chartModels.isEmpty() && value.formingModels.isEmpty() && value.chartMacdStatus == null)
@@ -75,7 +77,15 @@ internal fun previewMacdModel(value: MacdSnapshot?, id: String): MacdModel? {
     val extendedTime = extended.points.lastOrNull()?.timestamp ?: 0L
     // Retained long history must never cover a newer authoritative bot capture.
     return if (capturedTime > extendedTime || capturedTime == extendedTime &&
-        snapshot.status == "ok" && snapshot.chartMacdStatus != "ok") captured else extended
+        snapshot.status == "ok" && snapshot.chartMacdStatus != "ok" &&
+        snapshot.chartMacdSource == null) captured else extended
+}
+
+internal fun publicChartMacd(value: MacdSnapshot?, id: String): Boolean {
+    val snapshot = value ?: return false
+    if (snapshot.chartMacdSource != "binance_spot_closed") return false
+    val selected = previewMacdModel(snapshot, id)
+    return snapshot.chartModels.any { it === selected }
 }
 
 internal fun previewMacdIsStale(value: MacdSnapshot?, id: String, now: Long): Boolean {

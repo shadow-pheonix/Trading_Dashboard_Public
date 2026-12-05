@@ -70,9 +70,13 @@ def candle_page(rows, start, end):
 
 
 def macd_models(candles):
+    return warmed_macd(candles, DISPLAY)[0]
+
+
+def warmed_macd(candles, display):
     if len(candles) != HISTORY:
         raise InvalidData()
-    models = []
+    models, states = [], []
     for model, fast, slow, signal in SPANS:
         # Same seeded, recursive EMA as pandas ewm(span=..., adjust=False).
         ema_fast = ema_slow = candles[0][1]
@@ -86,12 +90,23 @@ def macd_models(candles):
             macd = ema_fast - ema_slow
             if index:
                 ema_signal = (1 - ag) * ema_signal + ag * macd
-            if index >= HISTORY - DISPLAY:
+            if index >= HISTORY - display:
                 points.append({"timestamp": stamp, "macd": number(macd),
                                "signal": number(ema_signal), "histogram": number(macd - ema_signal)})
         models.append({"id": model, "fastPeriod": fast, "slowPeriod": slow,
                        "signalPeriod": signal, "points": points})
-    return models
+        states.append((ema_fast, ema_slow, ema_signal))
+    return models, states
+
+
+def project_macd(model, state, candle):
+    fast, slow, signal = state
+    af, ass, ag = (2.0 / (model[key] + 1) for key in ("fastPeriod", "slowPeriod", "signalPeriod"))
+    close = candle["close"]
+    macd = number(((1 - af) * fast + af * close) - ((1 - ass) * slow + ass * close))
+    signal = number((1 - ag) * signal + ag * macd)
+    return dict(model, points=[dict(timestamp=candle["timestamp"], macd=macd,
+                                   signal=signal, histogram=number(macd - signal))])
 
 
 def chart_time(value, now):
@@ -125,6 +140,7 @@ class Indicators:
         self.rate_limited_until = 0
         self.failed = False
         self.bot_charts = {}
+        self.public_chart_cache = None
 
     async def chart(self, instance, live=False, history=LIVE_CHART_WINDOW, force=False):
         if live and history not in (256, LIVE_CHART_WINDOW):
@@ -140,10 +156,38 @@ class Indicators:
         value.update(prices)
         if live:
             # Older APKs retain their exact window while sharing the larger OHLC cache.
-            value.update(chartWindow=history, candles=value['candles'][-(history - 1):])
+            all_closed = value['candles']
+            value.update(chartWindow=history, candles=all_closed[-(history - 1):])
             from .chart_indicators import extend_chart
             extend_chart(value)
+            if all_closed and not value['chartModels'] and value.get('source') in ('bot_spot_closed', 'binance_spot_closed'):
+                self._public_chart(value, all_closed, history)
         return chart_time(value, self.clock())
+
+    def _public_chart(self, value, closed, history):
+        # Warm up with public history, then calculate on the exact closes used in
+        # the visible OHLC series. Never splice this estimate into captured MACD.
+        first, last = closed[0]['timestamp'], closed[-1]['timestamp']
+        earliest = last - (HISTORY - 1) * INTERVAL
+        warmup = [item for item in self.candles if earliest <= item[0] < first]
+        if (len(warmup) != HISTORY - len(closed) or not warmup or
+                warmup[0][0] != earliest or warmup[-1][0] + INTERVAL != first):
+            target = self.clock() // INTERVAL * INTERVAL - INTERVAL
+            self._demand_public(target)
+            if self.task is not None and not self.task.done():
+                value['chartMacdStatus'] = 'loading'
+            return
+        visible = tuple((c['timestamp'], c['close']) for c in closed)
+        cache_key = (self.sampled_at, visible)
+        if self.public_chart_cache is None or self.public_chart_cache[0] != cache_key:
+            models, states = warmed_macd(warmup + list(visible), len(visible))
+            self.public_chart_cache = cache_key, models, states
+        _, models, states = self.public_chart_cache
+        value['chartModels'] = [dict(model, points=[dict(point) for point in model['points'][-(history - 1):]]) for model in models]
+        forming = value.get('formingCandle')
+        value['formingModels'] = [project_macd(model, state, forming) for model, state in zip(models, states)] if forming else []
+        value['chartMacdStatus'] = 'ok' if value['candleStatus'] == 'ok' else 'stale'
+        value['chartMacdSource'] = 'binance_spot_closed'
 
     async def get(self, instance, force=False):
         now = self.clock()
@@ -168,9 +212,7 @@ class Indicators:
                         "status": "failed", "sampledAt": None, "models": []}
         target = now // INTERVAL * INTERVAL - INTERVAL
         fresh = bool(self.candles and self.candles[-1][0] == target)
-        if (force or not fresh) and (self.task is None or self.task.done()) and (
-                now >= self.retry_at or force and now >= self.rate_limited_until):
-            self.task = asyncio.create_task(self._refresh(target, force=force))
+        self._demand_public(target, force=force)
         if force and self.task is not None and not self.task.done():
             try:
                 await asyncio.wait_for(asyncio.shield(self.task), timeout=FORCED_REFRESH_WAIT_SECONDS)
@@ -183,6 +225,13 @@ class Indicators:
         return {"schemaVersion": 2, "instance": instance.label, "generatedAt": now,
                 "source": "binance_spot_closed", "symbol": "BTCUSDT", "intervalMinutes": 15,
                 "status": status, "sampledAt": self.sampled_at, "models": copy.deepcopy(self.models)}
+
+    def _demand_public(self, target, force=False):
+        now = self.clock()
+        fresh = bool(self.candles and self.candles[-1][0] == target)
+        if (force or not fresh) and (self.task is None or self.task.done()) and (
+                now >= self.retry_at or force and now >= self.rate_limited_until):
+            self.task = asyncio.create_task(self._refresh(target, force=force))
 
     async def _refresh(self, target, force=False):
         try:
@@ -203,6 +252,7 @@ class Indicators:
             self.candles, self.models = candles, models
             self.pending_candles = []
             self.sampled_at = self.clock()
+            self.public_chart_cache = None
             self.failed = False
             self.retry_at = 0
         except Exception as error:

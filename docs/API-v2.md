@@ -193,14 +193,17 @@ include those visible samples. The stored 12–512 zoom setting stays unchanged.
 No clipping, selection clamp or false time boundary is placed at the inset edge,
 and no synthetic candles fill the gap. Stop/quote rays extend to the actual axis.
 Horizontal dragging may move past the latest candle into empty future time. The
-axis projects 15-minute timestamps; candles, MACD and inspection have no invented
-future samples. An entirely future window keeps a recent-data vertical scale,
+axis projects future time, and the crosshair can move into it. Candle and MACD
+readouts require an actual sample. An entirely future window keeps a recent-data vertical scale,
 without treating the deliberate empty area as a load failure. Manual time windows
 stay anchored across quote updates and rollover; Follow latest restores the
 orientation/width-based default view and right inset. Zoom buttons use the centre in future
 windows and the right edge only when exactly following the latest data.
-Pinch zoom anchors at the gesture centroid. Tap to toggle the crosshair, or hold
-and drag to inspect the same timestamp across visible panes. Missing MACD points
+Pinch zoom anchors at the gesture centroid. Tap or hold to show the crosshair.
+Drag a finger from anywhere in the plot to move the active crosshair without
+repositioning it on touch-down. The vertical guide follows continuous time
+across panes, while the horizontal guide and value label follow the active pane.
+The nearest candle slot supplies OHLC and MACD readouts. Missing MACD points
 leave gaps. Manual horizontal windows remain anchored by timestamp as data changes.
 Each gesture delta and axis adjustment updates the latest stored window/scale,
 independently of render timing. Input handlers keep the selected connection as
@@ -256,7 +259,7 @@ candles/points plus one forming sample for older APKs; both views share the same
 `models` retains the exact 96 captured closed MACD points.
 `chartModels` supplies 511 closed chart points; `formingModels` supplies one
 provisional point per model at the partial candle's timestamp. `chartMacdStatus`
-is `ok`, `stale`, `loading` or `failed`. The full-screen chart joins both panels
+is `ok`, `stale`, `loading` or `failed`. The full-screen chart joins every pane
 by candle time. A missing live MACD leaves a gap instead of a fabricated value.
 Cards and full-screen charts prefer the newest series. A newer captured series,
 or a current capture paired with stale extended history, takes precedence over
@@ -275,6 +278,16 @@ public spot closes; new closes and the provisional sample use forward steps.
 One closed bar can bridge the bot's evaluation delay; older seeds are rejected.
 Ticks restart from the closed seed without compounding EMA steps. This derived
 display history and provisional preview never change bot signals or execution.
+
+If the captured series cannot be reconstructed, the dashboard calculates all
+three MACD series from the displayed spot candle closes after a validated public
+warm-up. The shared warm-up starts on demand and may take several requests on a
+cold start. While it loads, the latest captured points are still available.
+Once warm, this fallback provides one MACD point per price candle and projects
+the forming point from the last closed EMA states. The original 96 captured
+points remain in `models`. The independent full-length series is marked
+`chartMacdSource=binance_spot_closed` and shown as **Spot close MACD**. Valid bot
+reconstruction still takes priority.
 
 Partial data expires after 15 seconds or immediately at a candle rollover,
 refresh failure, cached-only view or background return without a fresh sample.
@@ -332,6 +345,9 @@ retains the accepted online annotations until their original 90-second expiry,
 labelled as saved markers; it never renews their timestamp.
 Every response replaces annotations independently of the price/indicator series,
 so closing a trade or losing its source cannot retain an old active stop line.
+For online charts, the phone advances the response's server clock from receipt.
+This keeps freshness checks for forming candles and trade overlays consistent
+even when the device clock is slightly behind.
 
 ## Live BTC and open returns
 

@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 
 from dashboard_backend.candles import LiveCandleSeries
 from dashboard_backend.chart_indicators import extend_chart
-from dashboard_backend.indicators import Indicators, INTERVAL, SPANS, LIVE_CHART_QUERY, LEGACY_LIVE_CHART_QUERY, chart_time
+from dashboard_backend.indicators import HISTORY, Indicators, INTERVAL, SPANS, LIVE_CHART_QUERY, LEGACY_LIVE_CHART_QUERY, chart_time
 import test_backend as fixtures
 
 NOW = 1800000000000
@@ -41,6 +41,39 @@ def reference(corrections=None):
 
 
 class LiveChartsCase(unittest.IsolatedAsyncioTestCase):
+    async def test_failed_bot_reconstruction_fills_both_chart_windows_with_warmed_spot_macd(self):
+        value, _ = reference()
+        capture = {key: value[key] for key in ('models', 'status')}
+        capture['source'] = 'bot_spot_closed'
+        calls = []
+        def seed(start, end):
+            calls.append(start)
+            return [[stamp, '80000', '80100', '79900', '80050', '1',
+                     stamp + INTERVAL - 1, '1', 1, '1', '1', '0']
+                    for stamp in range(start, min(start + 1000 * INTERVAL, end + 1), INTERVAL)]
+        # Constant public prices cannot reproduce the nonconstant bot input.
+        service = Indicators(lambda: NOW, fetch=seed, candle_fetch=lambda start, end: rows(start))
+        service.get = AsyncMock(side_effect=lambda *args: copy.deepcopy(capture))
+        instance = SimpleNamespace(label='Main')
+        cold = await service.chart(instance, live=True)
+        self.assertEqual(cold['chartMacdStatus'], 'loading')
+        self.assertEqual(cold['chartModels'], [])
+        await service.task
+        for history in (512, 256):
+            chart = await service.chart(instance, live=True, history=history)
+            self.assertEqual(chart['chartMacdSource'], 'binance_spot_closed')
+            self.assertEqual(chart['chartMacdStatus'], 'ok')
+            self.assertEqual(chart['models'], capture['models'])
+            self.assertEqual(len(chart['chartModels']), 3)
+            for model, partial in zip(chart['chartModels'], chart['formingModels'], strict=True):
+                self.assertEqual(len(model['points']), history - 1)
+                self.assertEqual([p['timestamp'] for p in model['points']], [c['timestamp'] for c in chart['candles']])
+                self.assertEqual(partial['points'][0]['timestamp'], chart['formingCandle']['timestamp'])
+                self.assertTrue(all(abs(p['histogram']) < 0.00001 for p in model['points'] + partial['points']))
+            chart['chartModels'][0]['points'][-1]['macd'] = 123
+        self.assertEqual(len(calls), (HISTORY + 999) // 1000)
+        self.assertAlmostEqual((await service.chart(instance, live=True))['chartModels'][0]['points'][-1]['macd'], 0, places=8)
+
     async def test_legacy_and_512_views_share_one_fetch_and_keep_their_exact_windows(self):
         calls=[]
         def fetch(start,end):

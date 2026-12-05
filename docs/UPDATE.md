@@ -190,8 +190,9 @@ signal EMA lines with histogram bars for M1(300), M2(450) and M3(600), using the
 inspection, loading/stale states and both themes; Home retains position details.
 Rotate/resize a tablet: both previews must show more history at readable spacing,
 using extended closed MACD when available, and retain legacy-server fallbacks.
-With extended reconstruction unavailable, publish a newer captured MACD series:
-its latest values must replace retained history in cards and full screen. Open
+With extended reconstruction unavailable, publish a newer captured MACD series.
+It must replace older retained data while the public warm-up runs. Then verify
+that Spot close MACD spans every BTC candle in all three panes. Open
 Strategies, leave/return and tap both refresh buttons: each must request a forced
 refresh and replace chart data on receipt. Refresh must remain usable during a
 dashboard reconnect; a cancelled old request must not clear newer progress.
@@ -204,6 +205,9 @@ provisional MACD update together. Test rollover, refresh failure and offline
 reopening: partial bars must disappear instead of becoming saved final candles.
 Refresh an already-live chart: it must retain the online view while fetching,
 and an expired partial sample must leave an empty slot without shifting history.
+Set the device clock slightly behind the server. Refresh repeatedly and verify
+forming candles, entry arrows and stop lines stay visible until their samples
+expire or a new response clears them.
 Check [manual and automatic axes](API-v2.md#candle-preview-and-full-screen-charts):
 touch a panned chart without moving, then make rapid short drags and reversals:
 the window must move with the finger without snapping or continuing by itself.
@@ -222,6 +226,12 @@ Tap the BTC preview and each model header. BTC, M1, M2 and M3 must appear in
 one screen and align on the same timeline. Double-tap the body of each pane
 to expand it and restore it. Back also restores the stack from an expanded pane.
 Check that focus changes preserve horizontal zoom, crosshair and manual scales.
+Move the crosshair sideways within one candle and vertically through its pane.
+Both guides must move while the candle readout stays the same. Lift and start
+dragging elsewhere to confirm it moves by the drag distance without a jump.
+Drag through each MACD pane and into the empty space beyond the latest data.
+The time guide stays shared, the axis value follows the active pane, and empty
+slots have no OHLC or MACD sample readout. Check that pinch zoom still works.
 The price pane must show labelled M1/M2/M3 entries and red numeric stop labels
 on the right axis with the existing A/B average or single-wallet stop.
 Check differing, equal, missing and off-screen stops. Wallet rays retain their
@@ -230,8 +240,8 @@ Fail a refresh: recent online overlays must stay labelled as saved, expire after
 90 seconds from their original sample, and clear on a new closed-trade response.
 Check the default right-side gap between the newest candle and price axis in
 portrait/landscape, at 12/60/256/512 candle zoom, after Follow latest and on rollover.
-Candles, MACD and entries must align, with tap/crosshair/pinch/pan targeting the
-same candle; no fake candles or fewer retained candles may fill the gap.
+Candles, MACD and entries must align with the crosshair and pinch/pan. The
+right gap must retain the same candle history and stay empty past the latest data.
 Pan historical candles through the default gap toward the actual price axis.
 Candles, MACD, entry arrows and stop-ray anchors must remain visible and
 inspectable there; auto scales must include their highs/lows and indicator values.

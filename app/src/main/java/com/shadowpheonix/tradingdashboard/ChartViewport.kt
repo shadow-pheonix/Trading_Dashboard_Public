@@ -59,16 +59,27 @@ internal data class ChartViewport(val first: Double, val count: Double) {
     }
 }
 
-internal data class ChartPaneLayout(val plotWidth: Float, val priceHeight: Float, val macdHeight: Float) {
-    val plotHeight get() = priceHeight + macdHeight
-}
-
 internal const val BTC_CHART_ID = "BTC"
+internal val STRATEGY_MACD_IDS = listOf("M1", "M2", "M3")
 
-internal fun chartPaneLayout(width: Float, height: Float, axisWidth: Float, timeHeight: Float, showMacd: Boolean = true): ChartPaneLayout {
-    val plotHeight = (height - timeHeight).coerceAtLeast(1f)
-    return ChartPaneLayout((width - axisWidth).coerceAtLeast(1f), plotHeight * if (showMacd) 0.7f else 1f, if (showMacd) plotHeight * 0.3f else 0f)
+internal data class StrategyChartPane(val id: String, val top: Float, val bottom: Float) {
+    val height get() = bottom - top
 }
+
+internal fun strategyChartPanes(height: Float, focused: String?): List<StrategyChartPane> {
+    val plotHeight = height.coerceAtLeast(1f)
+    if (focused != null) return listOf(StrategyChartPane(focused, 0f, plotHeight))
+    val priceBottom = plotHeight * 0.44f
+    val indicatorHeight = (plotHeight - priceBottom) / STRATEGY_MACD_IDS.size
+    return listOf(StrategyChartPane(BTC_CHART_ID, 0f, priceBottom)) +
+        STRATEGY_MACD_IDS.mapIndexed { index, id ->
+            StrategyChartPane(id, priceBottom + index * indicatorHeight,
+                if (index == STRATEGY_MACD_IDS.lastIndex) plotHeight else priceBottom + (index + 1) * indicatorHeight)
+        }
+}
+
+internal fun List<StrategyChartPane>.paneAt(y: Float): StrategyChartPane =
+    firstOrNull { y < it.bottom } ?: last()
 
 /** Keep a stable right-side breathing room without adding synthetic candle slots. */
 internal fun chartContentWidth(plotWidth: Float, trailingSpace: Float): Float {

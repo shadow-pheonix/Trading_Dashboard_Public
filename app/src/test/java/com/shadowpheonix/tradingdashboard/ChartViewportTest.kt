@@ -227,47 +227,48 @@ class ChartViewportTest {
         assertEquals(listOf(null), alignedMacd(listOf(MACD_INTERVAL), null))
     }
 
-    @Test fun priceAndMacdShareWidthAndMaintainSeventyThirtyAcrossScreenSizes() {
-        for ((width, height) in listOf(360f to 640f, 800f to 240f, 280f to 400f)) {
-            val layout = chartPaneLayout(width, height, 64f, 28f)
-            assertEquals(width-64f, layout.plotWidth, 0.001f)
-            assertEquals(0.7f, layout.priceHeight/layout.plotHeight, 0.00001f)
-            assertEquals(0.3f, layout.macdHeight/layout.plotHeight, 0.00001f)
-        }
-    }
-
-    @Test fun mainBtcChartGivesTheEntirePlotToPriceWithNoMacdPane() {
-        for ((width,height) in listOf(360f to 640f,800f to 240f,280f to 400f)) {
-            val layout=chartPaneLayout(width,height,64f,28f,showMacd=false)
-            assertEquals(width-64f,layout.plotWidth,0.001f)
-            assertEquals(height-28f,layout.priceHeight,0.001f)
-            assertEquals(0f,layout.macdHeight,0f)
+    @Test fun strategyPanesFillThePlotAndResolveTouchesAtEveryBoundary() {
+        val ids = listOf(BTC_CHART_ID, "M1", "M2", "M3")
+        for (height in listOf(192f, 412f, 692f, 1072f)) {
+            val panes = strategyChartPanes(height, focused = null)
+            assertEquals(ids, panes.map { it.id })
+            assertEquals(0f, panes.first().top, 0f)
+            assertEquals(height, panes.last().bottom, 0f)
+            assertEquals(height * 0.44f, panes.first().height, 0.001f)
+            panes.zipWithNext().forEach { (above, below) ->
+                assertEquals(above.bottom, below.top, 0.001f)
+                assertEquals(below.id, panes.paneAt(below.top).id)
+            }
+            panes.forEach { pane ->
+                assertTrue(pane.height > 0f)
+                assertEquals(pane.id, panes.paneAt((pane.top + pane.bottom) / 2).id)
+                val focused = strategyChartPanes(height, pane.id)
+                assertEquals(listOf(StrategyChartPane(pane.id, 0f, height)), focused)
+                assertEquals(pane.id, focused.paneAt(height - 1f).id)
+            }
         }
     }
 
     @Test fun pannedCandlesInsideDefaultGapStayVisibleSelectableAndIncludedInScales() {
         val times=(0..255).map {1800000000000L+it*MACD_INTERVAL}
-        for ((width,height) in listOf(360f to 640f,800f to 240f,280f to 400f)) {
-            for (showMacd in listOf(false,true)) {
-                val layout=chartPaneLayout(width,height,64f,28f,showMacd)
-                val content=chartContentWidth(layout.plotWidth,56f)
-                val nominal=ChartViewport(100.0,60.0)
-                val inGap=times.indices.filter {nominal.candleX(it,content)>content && nominal.candleX(it,content)<layout.plotWidth}
-                assertTrue(inGap.isNotEmpty())
-                val index=inGap[inGap.size/2]
-                val full=nominal.forPlot(layout.plotWidth,content)
-                assertTrue("A real candle in the right gap must remain drawable",index in full.visibleIndices(times.size))
-                assertEquals(nominal.candleX(index,content),full.candleX(index,layout.plotWidth),0.001f)
-                val x=nominal.candleX(index,content)
-                assertEquals(index,full.indexAt((x/layout.plotWidth).toDouble(),times.size))
-                assertEquals(x,stopLineStart(index,full,layout.plotWidth)!!,0.001f)
-                val candles=times.indices.map {PriceCandle(times[it],100.0,if(it==index)200.0 else 110.0,90.0,105.0)}
-                assertTrue(candles[index] in chartVisible(candles,full))
-                assertTrue(chartPriceRange(candles,full).high>200.0)
-                val points=times.indices.map {if(it==index)MacdPoint(times[it],25.0,20.0,5.0) else null}
-                assertTrue(chartMacdRange(points,full).high>25.0)
-                assertTrue(full.visibleIndices(times.size).all {full.candleX(it,layout.plotWidth)<layout.plotWidth+layout.plotWidth/full.count})
-            }
+        for (plotWidth in listOf(216f, 296f, 736f)) {
+            val content=chartContentWidth(plotWidth,56f)
+            val nominal=ChartViewport(100.0,60.0)
+            val inGap=times.indices.filter {nominal.candleX(it,content)>content && nominal.candleX(it,content)<plotWidth}
+            assertTrue(inGap.isNotEmpty())
+            val index=inGap[inGap.size/2]
+            val full=nominal.forPlot(plotWidth,content)
+            assertTrue("A real candle in the right gap must remain drawable",index in full.visibleIndices(times.size))
+            assertEquals(nominal.candleX(index,content),full.candleX(index,plotWidth),0.001f)
+            val x=nominal.candleX(index,content)
+            assertEquals(index,full.indexAt((x/plotWidth).toDouble(),times.size))
+            assertEquals(x,stopLineStart(index,full,plotWidth)!!,0.001f)
+            val candles=times.indices.map {PriceCandle(times[it],100.0,if(it==index)200.0 else 110.0,90.0,105.0)}
+            assertTrue(candles[index] in chartVisible(candles,full))
+            assertTrue(chartPriceRange(candles,full).high>200.0)
+            val points=times.indices.map {if(it==index)MacdPoint(times[it],25.0,20.0,5.0) else null}
+            assertTrue(chartMacdRange(points,full).high>25.0)
+            assertTrue(full.visibleIndices(times.size).all {full.candleX(it,plotWidth)<plotWidth+plotWidth/full.count})
         }
     }
 
@@ -299,20 +300,17 @@ class ChartViewportTest {
     }
 
     @Test fun rightMarginKeepsLiveCandleAwayFromAxisInBothOrientationsAndAllZoomLevels() {
-        for ((width,height) in listOf(360f to 640f,800f to 240f,280f to 400f)) {
-            for (showMacd in listOf(false,true)) {
-                val layout=chartPaneLayout(width,height,64f,28f,showMacd)
-                val content=chartContentWidth(layout.plotWidth,56f)
-                assertTrue(layout.plotWidth-content>=43f)
-                assertTrue(content>=layout.plotWidth*0.8f-0.001f)
-                for (count in listOf(12.0,60.0,256.0)) {
-                    val viewport=ChartViewport.latest(256,count)
-                    val last=viewport.candleX(255,content)
-                    assertTrue(last<content && last<layout.plotWidth-40f)
-                    assertEquals(255,viewport.indexAt((last/content).toDouble(),256))
-                    assertEquals(last,stopLineStart(255,viewport,content)!!,0.001f)
-                    assertEquals(count,viewport.count,0.0)
-                }
+        for (plotWidth in listOf(216f, 296f, 736f)) {
+            val content=chartContentWidth(plotWidth,56f)
+            assertTrue(plotWidth-content>=43f)
+            assertTrue(content>=plotWidth*0.8f-0.001f)
+            for (count in listOf(12.0,60.0,256.0)) {
+                val viewport=ChartViewport.latest(256,count)
+                val last=viewport.candleX(255,content)
+                assertTrue(last<content && last<plotWidth-40f)
+                assertEquals(255,viewport.indexAt((last/content).toDouble(),256))
+                assertEquals(last,stopLineStart(255,viewport,content)!!,0.001f)
+                assertEquals(count,viewport.count,0.0)
             }
         }
         assertEquals(1f,chartContentWidth(0f,56f),0f)

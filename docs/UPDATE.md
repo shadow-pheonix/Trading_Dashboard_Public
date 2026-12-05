@@ -215,15 +215,17 @@ Unlock price and MACD scales, then repeatedly pinch horizontally through both
 zoom limits: the manual vertical span must not stretch or flatten the candles.
 Vertical pane dragging must move that range without resizing it; only dragging
 the corresponding right axis changes its span.
-Double-tap the axis or tap Auto to restore candle fitting. Check independent MACD
-scaling, time-axis zoom, Follow latest and inspection in portrait/landscape and
-with large text; refreshing must not reset a panned time window.
-Tap the top BTC preview: its full-screen chart must use the same candle history,
-fill the plot with price only, and show labelled M1/M2/M3 entries. Stop labels
-must be red numeric prices on the right axis: A/B average per model, actual stop
-for one wallet, no model/wallet/SL prefixes and no label covering a stop ray.
-Check differing, equal and missing stops, nearby labels and off-screen levels;
-wallet rays must retain their exact prices. Repeat in each model chart.
+Double-tap a value axis to restore its own Auto scale or use Reset vertical
+scales in the chart menu. Check time-axis zoom, Follow latest and inspection
+in portrait and landscape with large text. Refresh must preserve a panned view.
+Tap the BTC preview and each model header. BTC, M1, M2 and M3 must appear in
+one screen and align on the same timeline. Double-tap the body of each pane
+to expand it and restore it. Back also restores the stack from an expanded pane.
+Check that focus changes preserve horizontal zoom, crosshair and manual scales.
+The price pane must show labelled M1/M2/M3 entries and red numeric stop labels
+on the right axis with the existing A/B average or single-wallet stop.
+Check differing, equal, missing and off-screen stops. Wallet rays retain their
+exact prices and labels remain clear of the rays.
 Fail a refresh: recent online overlays must stay labelled as saved, expire after
 90 seconds from their original sample, and clear on a new closed-trade response.
 Check the default right-side gap between the newest candle and price axis in
@@ -240,7 +242,7 @@ empty window. Verify future time ticks, no fabricated candles/MACD or selectable
 future data, no false unavailable message and a usable recent-data price scale.
 Zoom/pan back, refresh, rotate and cross a rollover without snapping to latest;
 Follow latest must restore the default live view.
-Toggle the eye button twice; all overlays must hide/return without resetting
+Toggle entries and stop losses twice in the chart menu; all overlays must hide/return without resetting
 zoom or manual axes. Check overlapping model entries and both themes.
 After human activation of the bot export and its first complete evaluation,
 Strategies must say Bot-calculated spot candles; compare values with the bot's

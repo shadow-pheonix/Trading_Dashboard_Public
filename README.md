@@ -25,10 +25,10 @@ with readable profit/loss colors and bottom navigation. Kotlin + Jetpack Compose
 - Account balances adds each model's share within its wallet beside the dollar
   amount; see [wallet allocation percentages](docs/API-v2.md#demand-only-perpetual-balances).
 - Strategies shows a shared static 15-minute candle preview above the model
-  MACD cards. Tap that preview for a price-only full-screen chart with all models’
-  entry/SL overlays and one show/hide button. Tap a model header for 70% candles,
-  30% MACD, pinch zoom, pan and synchronized crosshair inspection. Extended history
-  includes a [forming candle and provisional MACD](docs/API-v2.md#live-candle-and-extended-macd).
+  MACD cards. Tap the preview or a model header for a full-screen BTC chart
+  with all three MACD panes, a shared timeline, pinch zoom and crosshair inspection.
+  Double-tap any pane to expand it, then double-tap again to return to the stack.
+  Extended history includes a [forming candle and provisional MACD](docs/API-v2.md#live-candle-and-extended-macd).
   Recorded open
   trades show entry arrows and current stop-loss rays; see
   [trade overlays](docs/API-v2.md#entry-and-stop-loss-overlays).

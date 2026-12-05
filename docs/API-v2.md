@@ -172,14 +172,16 @@ The previews fit about one candle or closed MACD sample per 5 dp of actual plot
 width, up to 512 available samples, with sparse axes; MACD keeps at least its
 existing 96-sample phone window when available. MACD previews use extended
 closed history when available and fall back to the legacy 96-sample series;
-provisional MACD stays in full-screen charts. Tap the BTC preview to open
-a full-screen BTC price chart with the same retained history and controls as the
-model charts, no MACD pane, and all M1/M2/M3 entry/SL overlays. The eye button
-shows or hides every model’s overlays together without changing the viewport.
-Opening either the BTC chart or a model hides the app header, navigation and system bars. The chart workspace
-uses the full plot height for price in BTC mode; model mode uses a shared
-timeline with 70% of its plot height for price and 30% for MACD,
-excluding top controls and the shared time axis. Portrait starts with the latest
+provisional MACD stays in full-screen charts. The BTC preview and model headers
+open one full-screen stack with BTC above M1, M2 and M3. All four panes use a
+shared time axis and independent vertical scales. BTC occupies 44% of the plot
+and the MACD panes divide the remaining space evenly. Double-tap a pane to
+expand it, then double-tap again or press Back to restore the stack with its
+current viewport, scales and inspection. Back from the stack returns to Strategies.
+The app header, app navigation and system bars are hidden. A compact top bar
+contains Back, rotation, Refresh and chart options. The options include the
+entry/stop overlay toggle, crosshair, Follow latest, zoom and scale reset.
+The BTC pane retains all M1/M2/M3 trade overlays. Portrait starts with the latest
 60 candles. Landscape defaults to 120–512, using about 6 dp per candle after
 reserving 120 dp for the price axis and right gap, capped by available history.
 All modes zoom between 12 and 512 and pan throughout the retained history.
@@ -197,23 +199,20 @@ without treating the deliberate empty area as a load failure. Manual time window
 stay anchored across quote updates and rollover; Follow latest restores the
 orientation/width-based default view and right inset. Zoom buttons use the centre in future
 windows and the right edge only when exactly following the latest data.
-Pinch zoom anchors at the gesture centroid. Tap or hold and drag to inspect;
-the crosshair button switches inspection back to panning. Both panels select
-the same timestamp; missing MACD points stay empty. Manual horizontal windows
-are anchored by timestamp in the first render after a data change. Follow latest
-resumes live scrolling; double-tapping the plot resets both axes and inspection.
+Pinch zoom anchors at the gesture centroid. Tap to toggle the crosshair, or hold
+and drag to inspect the same timestamp across visible panes. Missing MACD points
+leave gaps. Manual horizontal windows remain anchored by timestamp as data changes.
 Each gesture delta and axis adjustment updates the latest stored window/scale,
-independently of render timing. Input handlers keep the selected connection/model
-as their identity while indicator data loads, so a refresh does not restart a drag.
+independently of render timing. Input handlers keep the selected connection as
+their identity while data loads, so a refresh does not restart a drag.
 The dashboard follows the device's orientation preference and supports resizable
 tablet windows. Strategy charts inherit the current orientation; their rotation
 button explicitly toggles landscape and portrait. Leaving a fullscreen chart
-restores the prior orientation setting, including automatic rotation. Landscape
-compacts OHLC and status text while retaining candle history, model pane ratio,
-manual scales, inspection and overlays. Untouched default time windows adapt to
-the new width; manual zoom and pan remain unchanged until Follow latest/reset.
+restores the prior orientation setting, including automatic rotation. OHLC
+appears on the price pane during inspection. Default time windows adapt to the
+new width. Manual zoom and pan stay in place until Follow latest.
 Android large-screen/windowing policy can override requested orientation.
-Back returns to Strategies. Dragging the bottom time axis adjusts horizontal
+Dragging the bottom time axis adjusts horizontal
 zoom within the same 12–512 limits; its double-tap resumes following latest.
 
 Automatic price scale fits only visible candles, excluding entry/stop levels.
@@ -222,12 +221,12 @@ clamping a badge to a false price. Drag the right price axis vertically to set
 a manual scale; dragging inside that pane then moves its vertical position.
 Pinch changes horizontal candle spacing only, even when a vertical scale is
 manual or the horizontal zoom limit has been reached. Only a right-axis drag
-changes the manual vertical span. The MACD pane follows the same separation,
-with its own independent axis. Manual ranges survive quote
-updates and horizontal navigation. Double-tap an axis to reset that scale, or
-tap Auto to reset both vertical scales without moving the horizontal window.
+changes the manual vertical span. Each MACD pane has its own axis. Manual ranges
+survive quote updates and horizontal navigation. Double-tap an axis to reset
+that scale, or choose Reset vertical scales in the chart menu to restore all
+axes without moving the horizontal window.
 Axis gestures use separate hit regions from inspection and chart panning.
-The price gutter and status-row heights stay independent of changing data.
+The price gutter and toolbar stay independent of changing data.
 
 The phone's existing private per-connection cache retains both closed series.
 An active-session refresh retains its accepted online snapshot while fetching;
@@ -239,7 +238,7 @@ the 512 view fall back to the 256 live view, then the legacy chart and MACD-only
 that is also unsupported. Old applications retain their original response shape.
 The original foreground/lock/cancellation rules apply to the full-screen view.
 Phone gesture handling, appearance and system-bar restoration require device
-verification in addition to the viewport, alignment and 70/30 geometry tests.
+verification in addition to the viewport, alignment and pane geometry tests.
 
 ### Live candle and extended MACD
 

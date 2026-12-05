@@ -104,11 +104,11 @@ fun DashboardApp(vm: DashboardViewModel, appLockEnabled: Boolean = true, appLock
                  showChangelog: Boolean = false, onDismissChangelog: () -> Unit = {}) {
     val state by vm.state.collectAsStateWithLifecycle()
     val inbox by vm.alertInbox.route.collectAsStateWithLifecycle()
-    var chartModel by rememberSaveable(state.active?.id) { mutableStateOf<String?>(null) }
+    var strategyChartOpen by rememberSaveable(state.active?.id) { mutableStateOf(false) }
     var equityChart by rememberSaveable(state.active?.id) { mutableStateOf<String?>(null) }
     var portfolioOpen by rememberSaveable(state.active?.id) { mutableStateOf(false) }
     LaunchedEffect(state.page) { if (state.page != Page.Analytics) equityChart = null }
-    LaunchedEffect(state.page) { if (state.page != Page.Strategies) chartModel = null }
+    LaunchedEffect(state.page) { if (state.page != Page.Strategies) strategyChartOpen = false }
     val savedScreens = rememberSaveableStateHolder()
     val systemDark = androidx.compose.foundation.isSystemInDarkTheme()
     val dark = state.appearance.isDark(systemDark)
@@ -128,8 +128,8 @@ fun DashboardApp(vm: DashboardViewModel, appLockEnabled: Boolean = true, appLock
             PortfolioScreen(state.active!!) { portfolioOpen = false }
         } else if (equityChart != null && state.page == Page.Analytics && state.snapshot != null) {
             EquityChartScreen(state.snapshot!!, ChartView.valueOf(equityChart!!)) { equityChart = null }
-        } else if (chartModel != null && state.page == Page.Strategies && state.active != null) {
-            ModelChartScreen(state, chartModel!!, { chartModel = null }, vm::refreshChart)
+        } else if (strategyChartOpen && state.page == Page.Strategies && state.active != null) {
+            ModelChartScreen(state, { strategyChartOpen = false }, vm::refreshChart)
         } else savedScreens.SaveableStateProvider("dashboard") {
             Scaffold(containerColor = Backdrop, bottomBar = {
                 Surface(color = CardSurface, shadowElevation = 0.dp) {
@@ -158,7 +158,7 @@ fun DashboardApp(vm: DashboardViewModel, appLockEnabled: Boolean = true, appLock
                     }
                     when {
                         state.page == Page.Settings || state.active == null -> SettingsScreen(state, vm, appLockEnabled, appLockError, onAppLockChange, updateState, onUpdateCheck, onUpdateInstall, alertsEnabled, onAlertsChange, alertStatus, { vm.alertInbox.open() }, connectionNotifications, onConnectionNotificationsChange)
-                        else -> ContentScreen(state, vm, onEquityChart = { equityChart = it.name }) { chartModel = it }
+                        else -> ContentScreen(state, vm, onEquityChart = { equityChart = it.name }) { strategyChartOpen = true }
                     }
                 }
             }
@@ -283,7 +283,7 @@ private fun Filters(state: DashboardState, vm: DashboardViewModel) {
 }
 
 @Composable
-private fun ContentScreen(state: DashboardState, vm: DashboardViewModel, onEquityChart: (ChartView) -> Unit, onModelChart: (String) -> Unit) {
+private fun ContentScreen(state: DashboardState, vm: DashboardViewModel, onEquityChart: (ChartView) -> Unit, onStrategyChart: () -> Unit) {
     val snapshot = state.snapshot
     val balanceSample = scopedBalanceSample(state)
     var tradeDetail by remember { mutableStateOf<Trade?>(null) }
@@ -297,7 +297,7 @@ private fun ContentScreen(state: DashboardState, vm: DashboardViewModel, onEquit
                 else "${snapshot.trades.size} trades in this period") }
             item { Filters(state, vm) }
         }
-        if (state.page == Page.Strategies) strategyItems(state, onModelChart)
+        if (state.page == Page.Strategies) strategyItems(state, onStrategyChart)
         else if (snapshot == null) {
             if (state.page == Page.Dashboard) item(key = homeSections[0]) {
                 PortfolioOverviewCard(state)
@@ -362,17 +362,17 @@ private fun ContentScreen(state: DashboardState, vm: DashboardViewModel, onEquit
     }
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.strategyItems(state: DashboardState, onModelChart: (String) -> Unit) {
+private fun androidx.compose.foundation.lazy.LazyListScope.strategyItems(state: DashboardState, onStrategyChart: () -> Unit) {
     item { SectionHeading("Strategies", if (state.macd?.source == "bot_spot_closed")
         "MACD · Bot-calculated spot candles" else "MACD · 15-minute spot candles") }
     if (state.macdCached) item { Text("Saved chart · refreshing", color = Muted, fontSize = 12.sp) }
     state.macdError?.let { message -> item { Text(message, color = Red, fontSize = 12.sp) } }
-    item(key = "spot-candles") { CandlePreview(state.macd, state.now, state.macdCached, state.macdError != null) { onModelChart(BTC_CHART_ID) } }
-    items(listOf("M1", "M2", "M3"), key = { "strategy-$it" }) { model ->
+    item(key = "spot-candles") { CandlePreview(state.macd, state.now, state.macdCached, state.macdError != null, onOpen = onStrategyChart) }
+    items(STRATEGY_MACD_IDS, key = { "strategy-$it" }) { model ->
         val strategy = state.snapshot?.strategies?.find { it.id == model }
         Panel {
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = androidx.compose.ui.semantics.Role.Button,
-                onClickLabel = "Open ${strategyLabel(model)} full-screen chart") { onModelChart(model) },
+                onClickLabel = "Open full-screen strategy charts", onClick = onStrategyChart),
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Outlined.ShowChart, null, tint = Blue)
                 Spacer(Modifier.width(12.dp))

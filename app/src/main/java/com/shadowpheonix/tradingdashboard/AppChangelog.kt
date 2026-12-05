@@ -26,12 +26,10 @@ internal data class ChangelogChange(val category: ChangelogCategory, val descrip
 // Replace this list with the changes included in each release. The installed
 // package supplies the version; release workflow version numbers are dynamic.
 internal val appChangelog = listOf(
-    ChangelogChange(ChangelogCategory.BugFixes,
-        "Newly captured MACD values replace older saved extended history instead of staying stale after refresh."),
-    ChangelogChange(ChangelogCategory.BugFixes,
-        "Opening Strategies and tapping Refresh request fresh chart data directly, with chart-specific progress and retry controls."),
+    ChangelogChange(ChangelogCategory.NewFeatures,
+        "See BTC candles and all three MACD models together. Double-tap any pane to expand it or return to the stack."),
     ChangelogChange(ChangelogCategory.Improvements,
-        "Diagnostics record forced chart requests and the timestamps of captured and extended indicators."),
+        "A compact chart toolbar keeps rotation and refresh within reach, with less space taken up by controls."),
 )
 
 @Composable

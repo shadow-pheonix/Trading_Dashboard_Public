@@ -565,7 +565,7 @@ private fun InteractiveModelCanvas(candles: List<PriceCandle>, times: List<Long>
                     label(chartNumber(number, 1), right + 6.dp.toPx(), center - badgeHeight / 2 + 2.dp.toPx(), color)
                 }
             }
-            if (visibleIndices.isNotEmpty() && visibleIndices.none { aligned[it] != null }) {
+            if (!visibleIndices.isEmpty() && visibleIndices.none { aligned[it] != null }) {
                 clipRect(0f, macdTop, right, pane.bottom) {
                     label("No MACD for these candles", 8.dp.toPx(), macdTop)
                 }

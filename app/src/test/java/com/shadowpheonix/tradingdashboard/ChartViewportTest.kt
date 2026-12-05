@@ -148,7 +148,7 @@ class ChartViewportTest {
     @Test fun fullScreenZoomFitsAllRetainedSlotsAndKeepsShortHistoryAndZoomInBounds() {
         for (total in listOf(0, 1, 4, 12, 96, 255, 256, 300, 511, 512, 1024)) {
             val available = total.coerceAtLeast(1).toDouble()
-            val maximum = minOf(512.0, available)
+            val maximum = minOf(1024.0, available)
             val minimum = minOf(12.0, available)
             val initial = ChartViewport.latest(total)
             val button = initial.zoomControl(total, 1e-10)
@@ -162,14 +162,14 @@ class ChartViewportTest {
             assertTrue(button.transform(total, 1.0, -100.0, 0.5).first > available)
         }
         val start = 1800000000000L / MACD_INTERVAL * MACD_INTERVAL
-        val times = (0..511).map { start+it*MACD_INTERVAL }
-        val viewport = ChartViewport.latest(512).zoomControl(512, 1e-10)
+        val times = (0..1023).map { start+it*MACD_INTERVAL }
+        val viewport = ChartViewport.latest(1024).zoomControl(1024, 1e-10)
         assertEquals(times, chartVisible(times, viewport))
-        assertEquals(0, viewport.indexAt(0.0, 512))
-        assertEquals(511, viewport.indexAt(1.0, 512))
+        assertEquals(0, viewport.indexAt(0.0, 1024))
+        assertEquals(1023, viewport.indexAt(1.0, 1024))
         val window = ChartWindow().moved(viewport, times)
         assertEquals(viewport, window.viewport(times))
-        assertEquals(512.0, window.viewport(times.map { it+MACD_INTERVAL }).count, 0.0)
+        assertEquals(1024.0, window.viewport(times.map { it+MACD_INTERVAL }).count, 0.0)
     }
 
     @Test fun futurePanLeavesActualBarsOnTheLeftAndBlankSpaceHasNoSelectableData() {

@@ -7,16 +7,17 @@ from unittest.mock import AsyncMock
 
 from dashboard_backend.candles import LiveCandleSeries
 from dashboard_backend.chart_indicators import extend_chart
-from dashboard_backend.indicators import HISTORY, Indicators, INTERVAL, SPANS, LIVE_CHART_QUERY, LEGACY_LIVE_CHART_QUERY, chart_time
+from dashboard_backend.indicators import (HISTORY, Indicators, INTERVAL, SPANS, LIVE_CHART_QUERY,
+                                          COMPAT_LIVE_CHART_QUERY, LEGACY_LIVE_CHART_QUERY, chart_time)
 import test_backend as fixtures
 
 NOW = 1800000000000
 CURRENT = NOW // INTERVAL * INTERVAL
 
 
-def rows(start):
+def rows(start, end):
     return [[start+i*INTERVAL,'80000','80100','79900','80050','1',
-             start+(i+1)*INTERVAL-1,'1',1,'1','1','0'] for i in range(512)]
+             start+(i+1)*INTERVAL-1,'1',1,'1','1','0'] for i in range(min(1000, (end-start)//INTERVAL+1))]
 
 
 def reference(corrections=None):
@@ -52,14 +53,14 @@ class LiveChartsCase(unittest.IsolatedAsyncioTestCase):
                      stamp + INTERVAL - 1, '1', 1, '1', '1', '0']
                     for stamp in range(start, min(start + 1000 * INTERVAL, end + 1), INTERVAL)]
         # Constant public prices cannot reproduce the nonconstant bot input.
-        service = Indicators(lambda: NOW, fetch=seed, candle_fetch=lambda start, end: rows(start))
+        service = Indicators(lambda: NOW, fetch=seed, candle_fetch=rows)
         service.get = AsyncMock(side_effect=lambda *args: copy.deepcopy(capture))
         instance = SimpleNamespace(label='Main')
         cold = await service.chart(instance, live=True)
         self.assertEqual(cold['chartMacdStatus'], 'loading')
         self.assertEqual(cold['chartModels'], [])
         await service.task
-        for history in (512, 256):
+        for history in (1024, 512, 256):
             chart = await service.chart(instance, live=True, history=history)
             self.assertEqual(chart['chartMacdSource'], 'binance_spot_closed')
             self.assertEqual(chart['chartMacdStatus'], 'ok')
@@ -74,45 +75,51 @@ class LiveChartsCase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(calls), (HISTORY + 999) // 1000)
         self.assertAlmostEqual((await service.chart(instance, live=True))['chartModels'][0]['points'][-1]['macd'], 0, places=8)
 
-    async def test_legacy_and_512_views_share_one_fetch_and_keep_their_exact_windows(self):
+    async def test_all_three_windows_share_one_cache_and_keep_their_exact_sizes(self):
         calls=[]
         def fetch(start,end):
             calls.append((start,end))
-            return rows(start)
+            return rows(start,end)
         service=Indicators(lambda:NOW,candle_fetch=fetch)
         service.get=AsyncMock(side_effect=lambda *_: dict(status='loading',models=[]))
         full=await service.chart(SimpleNamespace(label='Main'),live=True)
         legacy=await service.chart(SimpleNamespace(label='Main'),live=True,history=256)
-        self.assertEqual(full['chartWindow'],512)
-        self.assertEqual(len(full['candles']),511)
+        compatible=await service.chart(SimpleNamespace(label='Main'),live=True,history=512)
+        self.assertEqual(full['chartWindow'],1024)
+        self.assertEqual(len(full['candles']),1023)
+        self.assertEqual(compatible['candles'],full['candles'][-511:])
         self.assertEqual(legacy['chartWindow'],256)
         self.assertEqual(legacy['candles'],full['candles'][-255:])
         self.assertEqual(legacy['formingCandle'],full['formingCandle'])
-        self.assertEqual(len(calls),1)
+        self.assertEqual(len(calls),2)
         full['candles'][0]['close']=1
         self.assertNotEqual(service.live_candles.get()['candles'][0]['close'],1)
 
-    async def test_shared_512_window_updates_partial_without_idle_polling(self):
+    async def test_shared_window_pages_on_first_load_and_fetches_only_the_tail_afterwards(self):
         now,calls=[NOW],[]
-        def fetch(start,end):calls.append((start,end));return rows(start)
+        def fetch(start,end):calls.append((start,end));return rows(start,end)
         service=LiveCandleSeries(lambda:now[0],fetch)
         self.assertEqual(calls,[])
         service.get();task=service.task;service.get();self.assertIs(task,service.task)
         await task
         value=service.get()
-        self.assertEqual(len(value['candles']),511)
+        self.assertEqual(len(value['candles']),1023)
         self.assertEqual(value['formingCandle']['timestamp'],CURRENT)
-        self.assertEqual(calls,[(CURRENT-511*INTERVAL,CURRENT+INTERVAL-1)])
+        self.assertEqual(calls,[(CURRENT-1023*INTERVAL,CURRENT-23*INTERVAL-1),
+                                (CURRENT-23*INTERVAL,CURRENT+INTERVAL-1)])
         value['formingCandle']['close']=1
         self.assertEqual(service.get()['formingCandle']['close'],80050)
-        now[0]+=5000;await asyncio.sleep(0);self.assertEqual(len(calls),1)
+        now[0]+=5000;await asyncio.sleep(0);self.assertEqual(len(calls),2)
         self.assertIsNone(service.get()['formingCandle']);await service.task
-        self.assertEqual(len(calls),2)
+        self.assertEqual(calls[-1],(CURRENT,CURRENT+INTERVAL-1))
         now[0]+=INTERVAL;service.get();await service.task
         self.assertEqual(service.get()['candles'][-1]['timestamp'],CURRENT)
+        self.assertEqual(calls[-1],(CURRENT,CURRENT+2*INTERVAL-1))
+        service.get(force=True);await service.task
+        self.assertEqual(calls[-1],(CURRENT,CURRENT+2*INTERVAL-1))
 
     async def test_failure_rollover_and_clock_rollback_never_finalize_partial_samples(self):
-        now=[NOW];service=LiveCandleSeries(lambda:now[0],lambda start,end:rows(start))
+        now=[NOW];service=LiveCandleSeries(lambda:now[0],rows)
         service.get();await service.task
         closed=service.get()['candles']
         now[0]=CURRENT+INTERVAL
@@ -126,7 +133,7 @@ class LiveChartsCase(unittest.IsolatedAsyncioTestCase):
 
     async def test_slow_response_crossing_boundary_is_not_published(self):
         now=[CURRENT+INTERVAL-1]
-        def fetch(start,end):now[0]+=2;return rows(start)
+        def fetch(start,end):now[0]+=2;return rows(start,end)
         service=LiveCandleSeries(lambda:now[0],fetch)
         service.get();await service.task
         self.assertEqual(service.get()['candles'],[])
@@ -134,10 +141,10 @@ class LiveChartsCase(unittest.IsolatedAsyncioTestCase):
 
     async def test_chart_awaits_shared_live_refresh_and_cancellation_does_not_cancel_it(self):
         gate=asyncio.Event()
-        service=Indicators(lambda:NOW,candle_fetch=lambda start,end:rows(start))
+        service=Indicators(lambda:NOW,candle_fetch=rows)
         service.get=AsyncMock(return_value=dict(status='loading',models=[]))
         original=service.live_candles._refresh
-        async def paused(current):await gate.wait();await original(current)
+        async def paused(current, force):await gate.wait();await original(current, force)
         service.live_candles._refresh=paused
         request=asyncio.create_task(service.chart(SimpleNamespace(label='Main'),live=True))
         await asyncio.sleep(0);await asyncio.sleep(0)
@@ -145,7 +152,7 @@ class LiveChartsCase(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):await request
         self.assertFalse(task.cancelled());gate.set();await task
         value=await service.chart(SimpleNamespace(label='Main'),live=True)
-        self.assertEqual(len(value['candles']),511)
+        self.assertEqual(len(value['candles']),1023)
         self.assertEqual(value['chartMacdStatus'],'loading')
         self.assertIsNotNone(value['formingCandle'])
 
@@ -257,7 +264,10 @@ class LiveChartApiCase(unittest.TestCase):
         self.assertEqual(self.request('/v2/dashboard',query,token=None)[0],401)
         self.app.indicators.chart.assert_not_called()
         self.assertEqual(self.request('/v2/dashboard',query)[0],200)
-        self.app.indicators.chart.assert_awaited_once_with(self.main,live=True)
+        self.app.indicators.chart.assert_awaited_once_with(self.main,live=True,history=1024)
+        self.app.indicators.chart.reset_mock()
+        self.assertEqual(self.request('/v2/dashboard',COMPAT_LIVE_CHART_QUERY.decode())[0],200)
+        self.app.indicators.chart.assert_awaited_once_with(self.main,live=True,history=512)
         self.app.indicators.chart.reset_mock()
         self.assertEqual(self.request('/v2/dashboard',LEGACY_LIVE_CHART_QUERY.decode())[0],200)
         self.app.indicators.chart.assert_awaited_once_with(self.main,live=True,history=256)

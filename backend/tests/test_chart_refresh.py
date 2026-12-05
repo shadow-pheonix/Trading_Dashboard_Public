@@ -29,32 +29,32 @@ class ChartRefreshCase(unittest.IsolatedAsyncioTestCase):
             if service.task is not None: await service.task
 
     async def test_explicit_refresh_replaces_fresh_cached_prices(self):
-        for kind, fixture in ((LiveCandleSeries, rows), (CandleSeries, closed_rows)):
+        for kind, fixture, cold_pages in ((LiveCandleSeries, rows, 2), (CandleSeries, lambda start, _: closed_rows(start), 1)):
             calls = []
             def fetch(start, end):
                 calls.append(start)
-                value = fixture(start)
+                value = fixture(start, end)
                 value[-1][4] = str(80050 + len(calls))
                 return value
             series = kind(lambda: NOW, fetch)
             series.get(); await series.task
             first = series.sampled_at
-            series.get(); self.assertEqual(len(calls), 1)
+            series.get(); self.assertEqual(len(calls), cold_pages)
             series.get(force=True); await series.task
             current = series.forming if isinstance(series, LiveCandleSeries) else series.candles[-1]
-            self.assertEqual(current['close'], 80052)
-            self.assertEqual(len(calls), 2)
+            self.assertEqual(current['close'], 80051 + cold_pages)
+            self.assertEqual(len(calls), cold_pages + 1)
             self.assertEqual(series.sampled_at, first)  # Same-clock refresh still replaces values.
 
     async def test_force_retries_an_ordinary_failure_but_not_a_provider_throttle(self):
-        for kind, fixture in ((LiveCandleSeries, rows), (CandleSeries, closed_rows)):
+        for kind, fixture in ((LiveCandleSeries, rows), (CandleSeries, lambda start, _: closed_rows(start))):
             for error, retry in ((OSError(), True), (MarketRateLimited(), False)):
                 calls = []; now = [NOW]
                 def fetch(start, end):
                     calls.append(start)
                     if len(calls) == 1:
                         raise error
-                    return fixture(start)
+                    return fixture(start, end)
                 series = kind(lambda: now[0], fetch)
                 series.get(); await series.task
                 first = series.task
@@ -75,22 +75,22 @@ class ChartRefreshCase(unittest.IsolatedAsyncioTestCase):
         capture = [0]
         def fetch(start, end):
             capture[0] = 1
-            return rows(start)
+            return rows(start, end)
         service = Indicators(lambda: NOW, candle_fetch=fetch)
         service.get = AsyncMock(side_effect=lambda *a, **kw: dict(status='loading', models=[], sampledAt=capture[0]))
         value = await service.chart(SimpleNamespace(label='Main'), live=True, force=True)
         self.assertEqual(value['sampledAt'], 1)
-        self.assertEqual(len(value['candles']), 511)
+        self.assertEqual(len(value['candles']), 1023)
         service.get.assert_awaited_once_with(SimpleNamespace(label='Main'), force=True)
 
     async def test_simultaneous_forced_viewers_share_the_same_live_fetch(self):
         gate = asyncio.Event(); calls = []
-        service = Indicators(lambda: NOW, candle_fetch=lambda start, end: calls.append(start) or rows(start))
+        service = Indicators(lambda: NOW, candle_fetch=lambda start, end: calls.append(start) or rows(start, end))
         service.get = AsyncMock(return_value=dict(status='loading', models=[]))
         original = service.live_candles._refresh
-        async def delayed(current):
+        async def delayed(current, force):
             await gate.wait()
-            await original(current)
+            await original(current, force)
         service.live_candles._refresh = delayed
         tasks = [asyncio.create_task(service.chart(SimpleNamespace(label=name), live=True, force=True))
                  for name in ('Main', 'Vinay', 'Madhu')]
@@ -101,8 +101,8 @@ class ChartRefreshCase(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(shared.cancelled())
         gate.set()
         results = await asyncio.gather(*tasks[1:])
-        self.assertEqual(len(calls), 1)
-        self.assertTrue(all(len(v['candles']) == 511 for v in results))
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(all(len(v['candles']) == 1023 for v in results))
 
     async def test_force_refreshes_the_last_public_closed_input_without_reseeding(self):
         from test_indicators import row, TARGET

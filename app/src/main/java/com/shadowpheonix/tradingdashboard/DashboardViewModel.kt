@@ -126,7 +126,7 @@ class DashboardViewModel(application: Application) : AndroidViewModel(applicatio
         cache = MacdCacheStore(java.io.File(application.filesDir, "macd-charts")),
         onCached = { value -> mutable.update { it.copy(macd = value, macdError = null, macdCached = true, macdReceivedAt = null) } },
         onRefreshing = { mutable.update { it.copy(macdError = null) } },
-        forceFetch = { api.macd(it, force = true) },
+        historyFetch = { connection, force, retained -> api.macd(connection, force, retained) },
         onFetching = { busy -> mutable.update { it.copy(macdRefreshing = busy) } })
     private val session = ForegroundSession(viewModelScope,
         stream = { api.stream(it, liveQuery.period, liveQuery.model, liveQuery.mode) },

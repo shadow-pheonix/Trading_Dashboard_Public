@@ -184,12 +184,12 @@ entry/stop overlay toggle, crosshair, Follow latest, zoom and scale reset.
 The BTC pane retains all M1/M2/M3 trade overlays. Portrait starts with the latest
 60 candles. Landscape defaults to 120–512, using about 6 dp per candle after
 reserving 120 dp for the price axis and right gap, capped by available history.
-All modes zoom between 12 and 512 and pan throughout the retained history.
+All modes zoom between 12 and 1,024 and pan throughout the retained history.
 A stable 56 dp right inset (capped at 20% of plot width) leaves space between the
 latest candle and price axis in both orientations. It sets default candle spacing,
 while the entire plot up to the price axis stays drawable and selectable. Panning
 into the gap reveals real candles, MACD and entry markers there; automatic scales
-include those visible samples. The stored 12–512 zoom setting stays unchanged.
+include those visible samples. The right inset does not change the selected zoom.
 No clipping, selection clamp or false time boundary is placed at the inset edge,
 and no synthetic candles fill the gap. Stop/quote rays extend to the actual axis.
 Horizontal dragging may move past the latest candle into empty future time. The
@@ -216,7 +216,7 @@ appears on the price pane during inspection. Default time windows adapt to the
 new width. Manual zoom and pan stay in place until Follow latest.
 Android large-screen/windowing policy can override requested orientation.
 Dragging the bottom time axis adjusts horizontal
-zoom within the same 12–512 limits; its double-tap resumes following latest.
+zoom within the same 12–1,024 limits; its double-tap resumes following latest.
 
 Automatic price scale fits only visible candles, excluding entry/stop levels.
 Distant stops stay outside the view instead of compressing the candles or
@@ -237,8 +237,8 @@ it does not replace it with the closed-only disk copy. A new foreground session
 or changed connection/credential still loads the safe disk cache first.
 Partial responses keep the other complete series visibly stale; loading and
 failures do not replace it with invented values. Older servers returning 400 for
-the 512 view fall back to the 256 live view, then the legacy chart and MACD-only requests if
-that is also unsupported. Old applications retain their original response shape.
+the 1,024 view fall back to the 512 and 256 live views, then the legacy chart and
+MACD-only requests. Old applications retain their original response shape.
 The original foreground/lock/cancellation rules apply to the full-screen view.
 Phone gesture handling, appearance and system-bar restoration require device
 verification in addition to the viewport, alignment and pane geometry tests.
@@ -246,25 +246,33 @@ verification in addition to the viewport, alignment and pane geometry tests.
 ### Live candle and extended MACD
 
 Current apps request the exact authenticated query
-`GET /v2/dashboard?view=chart&history=512&live=1`. It returns `chartWindow=512`,
-511 final `candles` and a separate `formingCandle`: 512 total slots, about 128
-hours of 15-minute history. Visible zoom spans 12–512 candles; panning reaches
-all retained history. The shared demand-only public spot cache refreshes on a
-five-second cadence and at candle rollover. Requests await its bounded in-flight refresh; cancellation
-by one viewer does not cancel other viewers' data. Failures use the existing
-30-second cooldown. The exact `history=256&live=1` query retains its 255 closed
-candles/points plus one forming sample for older APKs; both views share the same
-512-slot OHLC cache. There is no idle collector or bot write.
+`GET /v2/dashboard?view=chart&history=1024&live=1`. It returns `chartWindow=1024`,
+1,023 final `candles` and a separate `formingCandle`, covering 256 hours.
+The 512- and 256-slot views share the same public spot cache. A cold load uses
+two bounded Binance pages. Subsequent five-second polls fetch the forming candle
+and any newly closed candles. Manual refresh also rechecks the latest closed
+candle. Failed or incomplete pages preserve the last complete cache. Requests
+share in-flight work across instances and retain the 30-second failure cooldown.
+There is no idle collector or bot write.
+
+Only the 1,024-slot view returns a `chartHistoryRevision` for its closed series.
+A request with the matching `X-Dashboard-Chart-Revision` returns
+`chartHistoryUnchanged=true` and omits `candles`, `models`, and `chartModels`.
+It still returns forming data, trade annotations and freshness metadata. The app
+restores the closed series from the matching instance and revision before
+validating the complete snapshot. A rollover, correction, or missing revision
+sends the full history.
 
 `models` retains the exact 96 captured closed MACD points.
-`chartModels` supplies 511 closed chart points; `formingModels` supplies one
+`chartModels` supplies one MACD point per closed BTC candle for each model.
+`formingModels` supplies one
 provisional point per model at the partial candle's timestamp. `chartMacdStatus`
 is `ok`, `stale`, `loading` or `failed`. The full-screen chart joins every pane
 by candle time. A missing live MACD leaves a gap instead of a fabricated value.
 Cards and full-screen charts prefer the newest series. A newer captured series,
 or a current capture paired with stale extended history, takes precedence over
 retained extended points. This can temporarily show only the captured 96 MACD
-points while price history remains at 512; invalid long-history reconstruction
+points while the full price history remains available; invalid long-history reconstruction
 must not freeze the latest bot values or be relabelled as fresh.
 
 The backend recovers EMA states and effective sampled closes from consecutive

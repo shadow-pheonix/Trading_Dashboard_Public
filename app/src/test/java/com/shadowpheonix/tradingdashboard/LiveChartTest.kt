@@ -60,6 +60,25 @@ class LiveChartTest {
             formingModels=history.map { it.copy(points=listOf(MacdPoint(current,1.0,0.5,0.5))) },chartMacdStatus="ok")
     }
 
+    @Test fun compactUpdatesKeepEveryCachedCandleAndModelAndReplaceTheFormingData() {
+        val full = value(1024).copy(chartHistoryRevision = "a".repeat(64))
+        val refresh = full.copy(candles = emptyList(), models = emptyList(), chartModels = emptyList(),
+            chartHistoryUnchanged = true, formingCandle = full.formingCandle!!.copy(close = 109.0))
+        val restored = restoreChartHistory(refresh, full)
+        validateMacd(restored)
+        assertEquals(1024, chartCandles(restored, now).size)
+        assertEquals(109.0, restored.formingCandle!!.close, 0.0)
+        for (id in STRATEGY_MACD_IDS)
+            assertEquals(1024, chartModel(restored, id, now)!!.points.size)
+        assertThrows(IllegalArgumentException::class.java) { restoreChartHistory(refresh, null) }
+        assertThrows(IllegalArgumentException::class.java) { restoreChartHistory(refresh, full.copy(instance = "Other")) }
+        assertThrows(IllegalArgumentException::class.java) { restoreChartHistory(refresh, full.copy(chartHistoryRevision = "b".repeat(64))) }
+        assertEquals(full.chartHistoryRevision, liveChartRequest(connection, revision = full.chartHistoryRevision)
+            .header("X-Dashboard-Chart-Revision"))
+        assertNull(liveChartRequest(connection, history = 512, revision = full.chartHistoryRevision)
+            .header("X-Dashboard-Chart-Revision"))
+    }
+
     @Test fun tabletPreviewsUseExtendedClosedMacdAtTheAvailableWidth() {
         val snapshot = value()
         for (id in listOf("M1", "M2", "M3")) {
@@ -126,7 +145,7 @@ class LiveChartTest {
             assertTrue(aligned.take(96).all { it!=null })
         }
         assertEquals(96,v.models.first().points.size) // Existing strategy-card values stay captured.
-        assertEquals("view=chart&history=512&live=1",liveChartRequest(connection).url.encodedQuery)
+        assertEquals("view=chart&history=1024&live=1",liveChartRequest(connection).url.encodedQuery)
         assertEquals("Bearer ${connection.accessKey}",liveChartRequest(connection).header("Authorization"))
     }
 

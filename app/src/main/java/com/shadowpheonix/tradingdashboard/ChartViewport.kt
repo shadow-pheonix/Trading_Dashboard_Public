@@ -8,7 +8,7 @@ private const val MAX_FUTURE_CHART_SLOTS = 1_000_000.0 // Finite guard for gestu
 
 /** Keep portrait spacing; use landscape width after reserving the axis and right gap. */
 internal fun defaultChartCandleCount(widthDp: Int, landscape: Boolean): Double =
-    if (landscape) floor((widthDp.toDouble() - 120.0) / 6.0).coerceIn(120.0, MAX_VISIBLE_CHART_CANDLES.toDouble())
+    if (landscape) floor((widthDp.toDouble() - 120.0) / 6.0).coerceIn(120.0, 512.0)
     else 60.0
 
 /** Index-space window shared by candles and MACD; transforms anchor at the pinch centroid. */

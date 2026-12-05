@@ -200,7 +200,7 @@ Verify normal polling remains cached, forced viewers share a fetch, and provider
 rate-limit cooldowns remain respected. Fresh data depends on the source responding;
 an unavailable capture must stay explicitly unavailable/stale rather than guessed.
 Verify the [extended full-screen chart](API-v2.md#live-candle-and-extended-macd):
-pan across 512 slots, keep zoom within 12–512, and check the forming candle and
+pan across 1,024 slots, keep zoom within 12–1,024, and check the forming candle and
 provisional MACD update together. Test rollover, refresh failure and offline
 reopening: partial bars must disappear instead of becoming saved final candles.
 Refresh an already-live chart: it must retain the online view while fetching,
@@ -239,7 +239,8 @@ exact prices and labels remain clear of the rays.
 Fail a refresh: recent online overlays must stay labelled as saved, expire after
 90 seconds from their original sample, and clear on a new closed-trade response.
 Check the default right-side gap between the newest candle and price axis in
-portrait/landscape, at 12/60/256/512 candle zoom, after Follow latest and on rollover.
+portrait/landscape at 12, 60, 256, 512, and 1,024 candle zoom, after Follow latest
+and on rollover.
 Candles, MACD and entries must align with the crosshair and pinch/pan. The
 right gap must retain the same candle history and stay empty past the latest data.
 Pan historical candles through the default gap toward the actual price axis.

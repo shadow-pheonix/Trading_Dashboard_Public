@@ -2,7 +2,19 @@ package com.shadowpheonix.tradingdashboard
 
 import kotlin.math.abs
 
-internal const val LIVE_CHART_CANDLES = 512
+internal const val LIVE_CHART_CANDLES = 1024
+internal val LIVE_CHART_WINDOWS = listOf(LIVE_CHART_CANDLES, 512, 256)
+private val historyRevisionPattern = Regex("[0-9a-f]{64}")
+
+internal fun restoreChartHistory(value: MacdSnapshot, saved: MacdSnapshot?): MacdSnapshot {
+    if (!value.chartHistoryUnchanged) return value
+    require(saved != null && saved.chartHistoryRevision != null &&
+        value.chartHistoryRevision == saved.chartHistoryRevision && value.instance == saved.instance &&
+        value.chartWindow == saved.chartWindow && value.candles.isEmpty() &&
+        value.models.isEmpty() && value.chartModels.isEmpty())
+    return value.copy(candles = saved.candles, models = saved.models, chartModels = saved.chartModels,
+        chartHistoryUnchanged = false)
+}
 
 internal fun validMacdPoint(p: MacdPoint) = listOf(p.macd, p.signal, p.histogram).all { it.isFinite() && abs(it) <= 1e20 } &&
     abs(p.histogram - (p.macd - p.signal)) < 0.000001
@@ -10,7 +22,9 @@ internal fun validMacdPoint(p: MacdPoint) = listOf(p.macd, p.signal, p.histogram
 internal fun validateLiveChart(value: MacdSnapshot) {
     require(value.chartMacdSource == null || value.chartMacdSource == "binance_spot_closed" &&
         value.chartWindow > 96 && value.chartModels.isNotEmpty())
-    require(value.chartWindow in setOf(96, 256, LIVE_CHART_CANDLES))
+    require(value.chartWindow == 96 || value.chartWindow in LIVE_CHART_WINDOWS)
+    require(!value.chartHistoryUnchanged && (value.chartHistoryRevision == null ||
+        value.chartWindow == LIVE_CHART_CANDLES && value.candles.isNotEmpty() && historyRevisionPattern.matches(value.chartHistoryRevision)))
     if (value.chartWindow == 96) {
         require(value.formingCandle == null && value.chartModels.isEmpty() && value.formingModels.isEmpty() && value.chartMacdStatus == null)
         return

@@ -1,6 +1,7 @@
 """Small ASGI read-only interface, served by Uvicorn behind an HTTPS proxy."""
 import asyncio
 from collections import OrderedDict, deque
+from hashlib import sha256
 import time
 from urllib.parse import parse_qs
 
@@ -9,7 +10,7 @@ from .files import BotFiles
 from .market import BinancePrices
 from .balances import Balances
 from .alerts import Alerts
-from .indicators import Indicators, chart_time, LIVE_CHART_QUERY, LEGACY_LIVE_CHART_QUERY, LIVE_CHART_QUERIES
+from .indicators import Indicators, chart_time, LIVE_CHART_QUERY, LIVE_CHART_QUERIES
 from .grouping import MODELS
 from .portfolio import collect_portfolio
 
@@ -74,6 +75,24 @@ class Application:
         self.alerts = Alerts()
         self.balances = balances or Balances(clock=clock)
         self.indicators = indicators or Indicators(clock=clock)
+        self.chart_history_revisions = {}
+
+    def chart_history(self, scope, instance, value):
+        if not value.get('candles'):
+            return
+        fields = ('candles', 'models', 'chartModels')
+        history = tuple(value[key] for key in fields)
+        cached = self.chart_history_revisions.get(instance.id)
+        if cached is None or cached[0] != history:
+            digest = sha256(encode(history)).hexdigest()
+            self.chart_history_revisions[instance.id] = cached = (history, digest)
+        revision = cached[1]
+        value['chartHistoryRevision'] = revision
+        demand = [v for k, v in scope.get('headers', []) if k.lower() == b'x-dashboard-chart-revision']
+        if demand == [revision.encode('ascii')]:
+            for key in fields:
+                del value[key]
+            value['chartHistoryUnchanged'] = True
 
     def chart_options(self):
         main = next((item for item in self.config.instances if item.id == 'main'), None)
@@ -165,14 +184,16 @@ class Application:
         query = scope.get('query_string')
         if scope["path"] == "/v2/dashboard" and query in (b"view=macd", b"view=chart", *LIVE_CHART_QUERIES):
             refresh_options = {'force': True} if chart_refresh_requested(scope) else {}
-            value = await (self.indicators.chart(instance, live=True, history=256, **refresh_options) if query == LEGACY_LIVE_CHART_QUERY else
-                           self.indicators.chart(instance, live=True, **refresh_options) if query == LIVE_CHART_QUERY else
+            value = await (self.indicators.chart(instance, live=True, history=LIVE_CHART_QUERIES[query], **refresh_options)
+                           if query in LIVE_CHART_QUERIES else
                            self.indicators.chart(instance, **refresh_options) if query == b'view=chart' else self.indicators.get(instance, **refresh_options))
             if query != b'view=macd':
                 value.update(await asyncio.to_thread(self.files.chart_annotations, instance, self.clock()))
                 chart_time(value, self.clock())
             if await asyncio.to_thread(self.store.authenticate, token) != instance.id:
                 return 401, {"error": "Access denied."}
+            if query == LIVE_CHART_QUERY:
+                self.chart_history(scope, instance, value)
             return 200, value
         if scope["path"] == "/v2/alerts":
             value = await asyncio.to_thread(self.alerts.read, instance, self.clock(), self.alert_cursor(scope))

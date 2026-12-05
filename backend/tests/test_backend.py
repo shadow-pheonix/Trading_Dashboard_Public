@@ -60,7 +60,8 @@ class BackendCase(unittest.TestCase):
     def test_force_chart_refresh_requires_auth_and_routes_only_exact_header(self):
         from unittest.mock import AsyncMock
         auth = [(b'authorization', ('Bearer ' + TOKEN).encode())]
-        for query, options in (('view=chart', {}), ('view=chart&history=512&live=1', {'live': True}),
+        for query, options in (('view=chart', {}), ('view=chart&history=1024&live=1', {'live': True, 'history': 1024}),
+                               ('view=chart&history=512&live=1', {'live': True, 'history': 512}),
                                ('view=chart&history=256&live=1', {'live': True, 'history': 256})):
             self.app.indicators.chart = AsyncMock(return_value={'candles': [], 'candleStatus': 'loading'})
             self.assertEqual(401, self.request('/v2/dashboard', query, headers=[(b'x-dashboard-refresh', b'1')])[0])

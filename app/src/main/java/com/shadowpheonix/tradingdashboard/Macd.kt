@@ -27,7 +27,8 @@ data class MacdSnapshot(val schemaVersion: Int, val instance: String, val genera
     val annotationStatus: String? = null, val annotationSampledAt: Long? = null,
     val chartWindow: Int = 96, val formingCandle: PriceCandle? = null,
     val chartModels: List<MacdModel> = emptyList(), val formingModels: List<MacdModel> = emptyList(),
-    val chartMacdStatus: String? = null, val chartMacdSource: String? = null)
+    val chartMacdStatus: String? = null, val chartMacdSource: String? = null,
+    val chartHistoryRevision: String? = null, val chartHistoryUnchanged: Boolean = false)
 
 fun validateMacd(value: MacdSnapshot) {
     require(value.schemaVersion == 2 && value.instance.isNotBlank() && value.instance.length <= 240 &&
@@ -98,6 +99,7 @@ class MacdSession(private val scope: CoroutineScope,
     private val onCached: (MacdSnapshot) -> Unit = onValue,
     private val onRefreshing: () -> Unit = {},
     private val forceFetch: suspend (Connection) -> MacdSnapshot = fetch,
+    private val historyFetch: (suspend (Connection, Boolean, MacdSnapshot?) -> MacdSnapshot)? = null,
     private val onFetching: (Boolean) -> Unit = {}) {
     private var job: Job? = null
     private var active: Connection? = null
@@ -123,7 +125,7 @@ class MacdSession(private val scope: CoroutineScope,
                     firstRequest = false
                     val value = try {
                         onFetching(true)
-                        if (force) forceFetch(connection) else fetch(connection)
+                        historyFetch?.invoke(connection, force, retained) ?: if (force) forceFetch(connection) else fetch(connection)
                     } finally {
                         if (generation == selectedGeneration) onFetching(false)
                     }
@@ -135,21 +137,23 @@ class MacdSession(private val scope: CoroutineScope,
                             var merged = value
                             retained?.let { saved ->
                                 if (merged.models.isEmpty() && saved.models.isNotEmpty()) merged = merged.copy(
-                                    models = saved.models, sampledAt = saved.sampledAt, source = saved.source, status = "stale")
+                                    models = saved.models, sampledAt = saved.sampledAt, source = saved.source, status = "stale",
+                                    chartHistoryRevision = null)
                                 if (merged.candles.isEmpty() && saved.candles.isNotEmpty()) merged = merged.copy(
                                     candles = saved.candles, candleSampledAt = saved.candleSampledAt, candleStatus = "stale",
                                     chartWindow = saved.chartWindow, formingCandle = null, chartModels = saved.chartModels,
                                     formingModels = emptyList(), chartMacdStatus = if (saved.chartModels.isNotEmpty()) "stale" else saved.chartMacdStatus,
-                                    chartMacdSource = saved.chartMacdSource)
+                                    chartMacdSource = saved.chartMacdSource, chartHistoryRevision = null)
                                 if (merged.chartWindow > 96 && merged.chartWindow == saved.chartWindow &&
                                     merged.chartModels.isEmpty() && saved.chartModels.isNotEmpty())
                                     merged = merged.copy(chartModels=saved.chartModels, formingModels=emptyList(),
-                                        chartMacdStatus="stale", chartMacdSource=saved.chartMacdSource)
+                                        chartMacdStatus="stale", chartMacdSource=saved.chartMacdSource, chartHistoryRevision=null)
                             }
                             val changed = retained?.models != merged.models || retained?.status != merged.status || retained?.source != merged.source ||
                                 retained?.candles != merged.candles || retained?.candleStatus != merged.candleStatus ||
                                 retained?.chartModels != merged.chartModels || retained?.chartWindow != merged.chartWindow ||
-                                retained?.chartMacdSource != merged.chartMacdSource
+                                retained?.chartMacdSource != merged.chartMacdSource ||
+                                retained?.chartHistoryRevision != merged.chartHistoryRevision
                             retained = merged
                             online = merged
                             onValue(merged)

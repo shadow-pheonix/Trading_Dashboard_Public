@@ -13,10 +13,12 @@ INTERVAL = 900000
 HISTORY = 24999  # Bot's 25k spot buffer, excluding the open partial candle.
 DISPLAY = 96
 FORCED_REFRESH_WAIT_SECONDS = 8
-LIVE_CHART_WINDOW = 512
-LIVE_CHART_QUERY = b'view=chart&history=512&live=1'
+LIVE_CHART_WINDOW = 1024
+LIVE_CHART_QUERY = b'view=chart&history=1024&live=1'
+COMPAT_LIVE_CHART_QUERY = b'view=chart&history=512&live=1'
 LEGACY_LIVE_CHART_QUERY = b'view=chart&history=256&live=1'
-LIVE_CHART_QUERIES = (LIVE_CHART_QUERY, LEGACY_LIVE_CHART_QUERY)
+LIVE_CHART_QUERIES = {LIVE_CHART_QUERY: LIVE_CHART_WINDOW,
+                      COMPAT_LIVE_CHART_QUERY: 512, LEGACY_LIVE_CHART_QUERY: 256}
 SPANS = (("M1", 300, 900, 300), ("M2", 450, 1350, 450), ("M3", 600, 1800, 600))
 
 
@@ -141,9 +143,10 @@ class Indicators:
         self.failed = False
         self.bot_charts = {}
         self.public_chart_cache = None
+        self.reconstruction_cache = {}
 
     async def chart(self, instance, live=False, history=LIVE_CHART_WINDOW, force=False):
-        if live and history not in (256, LIVE_CHART_WINDOW):
+        if live and history not in LIVE_CHART_QUERIES.values():
             raise InvalidData()
         series = self.live_candles if live else self.price_candles
         prices = series.get(force=True) if force else series.get()
@@ -157,14 +160,27 @@ class Indicators:
         if live:
             # Older APKs retain their exact window while sharing the larger OHLC cache.
             all_closed = value['candles']
-            value.update(chartWindow=history, candles=all_closed[-(history - 1):])
-            from .chart_indicators import extend_chart
-            extend_chart(value)
+            self._extend_chart(instance, value, all_closed)
             if all_closed and not value['chartModels'] and value.get('source') in ('bot_spot_closed', 'binance_spot_closed'):
-                self._public_chart(value, all_closed, history)
+                self._public_chart(value, all_closed)
+            value.update(chartWindow=history, candles=all_closed[-(history - 1):])
+            value['chartModels'] = [dict(model, points=[dict(point) for point in model['points'][-(history - 1):]])
+                                    for model in value['chartModels']]
         return chart_time(value, self.clock())
 
-    def _public_chart(self, value, closed, history):
+    def _extend_chart(self, instance, value, closed):
+        from .chart_indicators import extend_chart, reconstruct_chart
+        if not closed or not value['models']:
+            extend_chart(value)
+            return
+        key = getattr(instance, 'id', instance.label)
+        cached = self.reconstruction_cache.get(key)
+        inputs = closed, value['models']
+        if cached is None or cached[0] != inputs:
+            self.reconstruction_cache[key] = cached = (inputs, reconstruct_chart(value['models'], closed))
+        extend_chart(value, cached[1])
+
+    def _public_chart(self, value, closed):
         # Warm up with public history, then calculate on the exact closes used in
         # the visible OHLC series. Never splice this estimate into captured MACD.
         first, last = closed[0]['timestamp'], closed[-1]['timestamp']
@@ -183,7 +199,7 @@ class Indicators:
             models, states = warmed_macd(warmup + list(visible), len(visible))
             self.public_chart_cache = cache_key, models, states
         _, models, states = self.public_chart_cache
-        value['chartModels'] = [dict(model, points=[dict(point) for point in model['points'][-(history - 1):]]) for model in models]
+        value['chartModels'] = models
         forming = value.get('formingCandle')
         value['formingModels'] = [project_macd(model, state, forming) for model, state in zip(models, states)] if forming else []
         value['chartMacdStatus'] = 'ok' if value['candleStatus'] == 'ok' else 'stale'

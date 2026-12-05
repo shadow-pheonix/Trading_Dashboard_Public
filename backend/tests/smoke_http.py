@@ -67,12 +67,13 @@ def main():
             str(store.path), str(port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             base = f'http://127.0.0.1:{port}'
-            def call(path, auth=True, method='GET', margin=False, capital=False, refresh=False):
+            def call(path, auth=True, method='GET', margin=False, capital=False, refresh=False, revision=None):
                 request = urllib.request.Request(base + path, method=method,
                     headers=({'Authorization': 'Bearer ' + token} if auth else {}) |
                             ({'X-Dashboard-Margin': '1'} if margin else {}) |
                             ({'X-Dashboard-Capital': 'all_models'} if capital else {}) |
-                            ({'X-Dashboard-Refresh': '1'} if refresh else {}))
+                            ({'X-Dashboard-Refresh': '1'} if refresh else {}) |
+                            ({'X-Dashboard-Chart-Revision': revision} if revision else {}))
                 try:
                     with urllib.request.urlopen(request, timeout=5) as response:
                         return response.status, json.load(response)
@@ -104,7 +105,7 @@ def main():
             assert chart['tradeAnnotations'][0]['stopPrice'] == 90
             assert chart['tradeAnnotations'][0]['wallet'] == 'A'
             assert [c['timestamp'] for c in chart['candles']] == [p['timestamp'] for p in chart['models'][0]['points']]
-            for window in (256,512):
+            for window in (256,512,1024):
                 live_query=f'/v2/dashboard?view=chart&history={window}&live=1'
                 if window == 512:
                     assert call(live_query, False)[0] == 401
@@ -122,6 +123,14 @@ def main():
                 forced_status, forced = call(live_query, refresh=True)
                 assert forced_status == 200 and forced['formingCandle']['close'] == 80060
                 assert forced['chartMacdStatus'] == 'ok'
+                if window == 1024:
+                    revision = forced['chartHistoryRevision']
+                    compact_status, compact = call(live_query, revision=revision)
+                    assert compact_status == 200 and compact['chartHistoryUnchanged'] is True
+                    assert compact['chartHistoryRevision'] == revision and len(compact['formingModels']) == 3
+                    assert all(key not in compact for key in ('candles', 'models', 'chartModels'))
+                    _, changed = call(live_query, revision='0' * 64)
+                    assert len(changed['candles']) == 1023 and 'chartHistoryUnchanged' not in changed
                 assert all(extended['points'][-96:] == captured['points']
                            for extended, captured in zip(forced['chartModels'], forced['models']))
                 assert forced['formingModels'] != live_chart['formingModels']

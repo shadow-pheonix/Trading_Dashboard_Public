@@ -69,7 +69,7 @@ class CandleSeries:
 
 
 class LiveCandleSeries:
-    """511 final candles plus a separately identified partial candle; shared demand-only cache."""
+    """A shared rolling window of closed candles and one separately identified forming candle."""
     def __init__(self, clock=lambda: int(time.time() * 1000), fetch=fetch_candles):
         self.clock, self.fetch = clock, fetch
         self.candles, self.forming, self.sampled_at = [], None, None
@@ -83,7 +83,7 @@ class LiveCandleSeries:
                  self.forming is not None and self.forming['timestamp'] == current)
         if (force or not fresh) and (self.task is None or self.task.done()) and (
                 now >= self.retry_at or force and now >= self.rate_limited_until):
-            self.task = asyncio.create_task(self._refresh(current))
+            self.task = asyncio.create_task(self._refresh(current, force))
         if self.sampled_at is not None and self.sampled_at > now:
             return dict(chartWindow=LIVE_CHART_WINDOW, candles=[], candleStatus='loading', candleSampledAt=None, formingCandle=None)
         refreshing = self.task is not None and not self.task.done()
@@ -94,11 +94,20 @@ class LiveCandleSeries:
         return dict(chartWindow=LIVE_CHART_WINDOW, candles=copy.deepcopy(self.candles), candleStatus=status,
                     candleSampledAt=self.sampled_at, formingCandle=copy.deepcopy(forming))
 
-    async def _refresh(self, current):
+    async def _refresh(self, current, force):
         try:
             start = current - (LIVE_CHART_WINDOW - 1) * INTERVAL
-            rows = await asyncio.to_thread(self.fetch, start, current + INTERVAL - 1)
-            candles = ohlc_page(rows, start, current, count=LIVE_CHART_WINDOW)
+            candles = [c for c in self.candles if start <= c['timestamp'] < current]
+            if candles and candles[0]['timestamp'] != start:
+                candles = []
+            if force and candles:
+                candles.pop()  # Let a manual refresh recheck the latest closed sample.
+            cursor = candles[-1]['timestamp'] + INTERVAL if candles else start
+            while cursor <= current:
+                end = min(cursor + 999 * INTERVAL, current)
+                rows = await asyncio.to_thread(self.fetch, cursor, end + INTERVAL - 1)
+                candles.extend(ohlc_page(rows, cursor, end, count=(end - cursor) // INTERVAL + 1))
+                cursor = end + INTERVAL
             sampled = self.clock()
             if sampled // INTERVAL * INTERVAL != current:
                 self.retry_at = 0

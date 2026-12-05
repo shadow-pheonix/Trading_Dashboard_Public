@@ -1,7 +1,7 @@
 """Display-only EMA continuation from captured MACD; never changes bot evaluation."""
 from statistics import median
 
-from .indicators import INTERVAL, SPANS
+from .indicators import INTERVAL, SPANS, project_macd
 from .validation import InvalidData, number
 
 
@@ -48,7 +48,7 @@ def captured_states(model, candles):
     return states, effective_closes
 
 
-def extend_model(model, candles, forming):
+def extend_model(model, candles):
     states, effective_closes = captured_states(model, candles)
     by_time = {p['timestamp']: p for p in model['points']}
     prices = {c['timestamp']: c['close'] for c in candles}
@@ -83,33 +83,37 @@ def extend_model(model, candles, forming):
             output.append(dict(saved))  # Preserve every captured point byte-for-byte.
         else:
             output.append(dict(timestamp=timestamp, macd=m, signal=sg, histogram=number(m-sg)))
-    projected = []
-    if forming is not None:
-        f, s, sg = states[candles[-1]['timestamp']]
-        f, s = (1-af)*f+af*forming['close'], (1-ass)*s+ass*forming['close']
-        m = number(f-s); sg = number((1-ag)*sg+ag*m)
-        projected = [dict(timestamp=forming['timestamp'], macd=m, signal=sg, histogram=number(m-sg))]
-    return dict(model, points=output), dict(model, points=projected), effective_closes
+    return dict(model, points=output), states[candles[-1]['timestamp']], effective_closes
 
 
-def extend_chart(value):
-    value.update(chartModels=[], formingModels=[], chartMacdStatus='loading')
-    if not value.get('candles') or not value.get('models'):
-        if value.get('status') == 'failed' or value.get('candleStatus') == 'failed':
-            value['chartMacdStatus'] = 'failed'
-        return value
+def reconstruct_chart(models, candles):
     try:
-        if [m['id'] for m in value['models']] != [s[0] for s in SPANS]:
+        if [m['id'] for m in models] != [s[0] for s in SPANS]:
             raise InvalidData()
-        pairs = [extend_model(m, value['candles'], value.get('formingCandle')) for m in value['models']]
+        pairs = [extend_model(m, candles) for m in models]
         # All three spans must independently recover the same bot input prices.
         baseline = pairs[0][2]
         if any(set(p[2]) != set(baseline) or any(abs(p[2][t]-close) > 0.0001
                 for t, close in baseline.items()) for p in pairs[1:]):
             raise InvalidData()
-        value['chartModels'] = [p[0] for p in pairs]
-        value['formingModels'] = [p[1] for p in pairs] if value.get('formingCandle') else []
-        value['chartMacdStatus'] = 'ok' if value['candleStatus'] == 'ok' else 'stale'
+        return [p[0] for p in pairs], [p[1] for p in pairs]
     except (InvalidData, KeyError, ValueError, TypeError, StopIteration, IndexError, OverflowError):
+        return [], []
+
+
+def extend_chart(value, reconstructed=None):
+    value.update(chartModels=[], formingModels=[], chartMacdStatus='loading')
+    if not value.get('candles') or not value.get('models'):
+        if 'failed' in (value.get('status'), value.get('candleStatus')):
+            value['chartMacdStatus'] = 'failed'
+        return value
+    models, states = reconstructed if reconstructed is not None else reconstruct_chart(value['models'], value['candles'])
+    if not models:
         value['chartMacdStatus'] = 'failed'
+        return value
+    value['chartModels'] = models
+    forming = value.get('formingCandle')
+    if forming:
+        value['formingModels'] = [project_macd(model, state, forming) for model, state in zip(models, states)]
+    value['chartMacdStatus'] = 'ok' if value['candleStatus'] == 'ok' else 'stale'
     return value

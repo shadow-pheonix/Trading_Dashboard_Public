@@ -175,19 +175,19 @@ class DashboardApi {
         })
     }
 
-    suspend fun macd(connection: Connection, force: Boolean = false): MacdSnapshot {
-        return try { fetchMacd(liveChartRequest(connection, force = force), allowLegacy = true) }
-        catch (_: LegacyChartEndpoint) {
-            try { fetchMacd(liveChartRequest(connection, history = 256, force = force), allowLegacy = true) }
-            catch (_: LegacyChartEndpoint) {
-                try { fetchMacd(chartRequest(connection, force = force), allowLegacy = true) }
-                catch (_: LegacyChartEndpoint) { fetchMacd(macdRequest(connection, force = force)) }
-            }
+    suspend fun macd(connection: Connection, force: Boolean = false, saved: MacdSnapshot? = null): MacdSnapshot {
+        for (history in LIVE_CHART_WINDOWS) {
+            val retained = saved?.takeIf { it.chartWindow == history }
+            val request = liveChartRequest(connection, history, force, retained?.chartHistoryRevision)
+            try { return fetchMacd(request, allowLegacy = true, saved = retained) }
+            catch (_: LegacyChartEndpoint) { /* Try the next supported window. */ }
         }
+        return try { fetchMacd(chartRequest(connection, force = force), allowLegacy = true) }
+        catch (_: LegacyChartEndpoint) { fetchMacd(macdRequest(connection, force = force)) }
     }
 
     private class LegacyChartEndpoint : Exception()
-    private suspend fun fetchMacd(request: Request, allowLegacy: Boolean = false): MacdSnapshot {
+    private suspend fun fetchMacd(request: Request, allowLegacy: Boolean = false, saved: MacdSnapshot? = null): MacdSnapshot {
         return suspendCancellableCoroutine { continuation ->
             val call = client.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
@@ -202,7 +202,7 @@ class DashboardApi {
                         return
                     }
                     try {
-                        val value = response.use { dashboardJson.decodeFromString<MacdSnapshot>(readBody(it)) }
+                        val value = response.use { restoreChartHistory(dashboardJson.decodeFromString<MacdSnapshot>(readBody(it)), saved) }
                         validateMacd(value)
                         if (continuation.isActive) continuation.resume(value)
                     } catch (error: Exception) {
@@ -351,9 +351,12 @@ fun chartRequest(connection: Connection, force: Boolean = false): Request = macd
     it.newBuilder().url(it.url.newBuilder().setQueryParameter("view", "chart").build()).build()
 }
 
-fun liveChartRequest(connection: Connection, history: Int = LIVE_CHART_CANDLES, force: Boolean = false): Request = chartRequest(connection, force).let {
-    require(history in setOf(256, LIVE_CHART_CANDLES))
-    it.newBuilder().url(it.url.newBuilder().addQueryParameter("history", history.toString()).addQueryParameter("live", "1").build()).build()
+fun liveChartRequest(connection: Connection, history: Int = LIVE_CHART_CANDLES, force: Boolean = false,
+                     revision: String? = null): Request = chartRequest(connection, force).let {
+    require(history in LIVE_CHART_WINDOWS)
+    it.newBuilder().url(it.url.newBuilder().addQueryParameter("history", history.toString()).addQueryParameter("live", "1").build())
+        .apply { if (history == LIVE_CHART_CANDLES && revision != null) header("X-Dashboard-Chart-Revision", revision) }
+        .build()
 }
 
 fun validateBalances(value: BalanceSnapshot) {

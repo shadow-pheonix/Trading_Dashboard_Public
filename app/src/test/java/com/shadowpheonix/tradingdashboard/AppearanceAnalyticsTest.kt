@@ -67,8 +67,10 @@ class AppearanceAnalyticsTest {
     @Test fun allPalettesHaveReadableTextAndFinancialColors() {
         Appearance.entries.forEach { appearance ->
             val colors = dashboardColors(appearance, systemDark = false)
-            listOf(colors.surface, colors.background, colors.surfaceVariant,
-                colors.surfaceContainer, colors.surfaceContainerLow, colors.surfaceContainerHigh).forEach { background ->
+            val backgrounds = listOf(colors.surface, colors.background, colors.surfaceVariant,
+                colors.surfaceContainer, colors.surfaceContainerLow, colors.surfaceContainerHigh)
+            val cardBackgrounds = if (appearance == Appearance.Black) backgrounds + blackCardGradientColors else backgrounds
+            cardBackgrounds.forEach { background ->
                 listOf(colors.onSurface, colors.onSurfaceVariant, colors.primary, colors.secondary, colors.error).forEach { text ->
                     assertTrue("$appearance text contrast ${contrast(text, background)}", contrast(text, background) >= 4.5)
                 }
@@ -82,6 +84,7 @@ class AppearanceAnalyticsTest {
         val black = dashboardColors(Appearance.Black, systemDark = false)
         assertEquals(Color.Black, black.background)
         assertEquals(Color(0xFF080808), black.surface)
+        assertEquals(listOf(Color(0xFF141414), Color(0xFF070707)), blackCardGradientColors)
         assertEquals(black, dashboardColors(Appearance.Black, systemDark = true))
         val dark = dashboardColors(Appearance.Dark, systemDark = false)
         assertNotEquals(dark.surface, black.surface)

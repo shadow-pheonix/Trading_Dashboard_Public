@@ -10,7 +10,9 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 
 enum class Appearance(val label: String) {
@@ -98,6 +100,12 @@ internal fun dashboardColors(appearance: Appearance, systemDark: Boolean) = when
 }
 
 internal val LocalBlackTheme = compositionLocalOf { false }
+
+internal val blackCardGradientColors = listOf(Color(0xFF141414), Color(0xFF070707))
+
+@Composable
+internal fun Modifier.dashboardCardBackground(): Modifier =
+    if (LocalBlackTheme.current) background(remember { Brush.verticalGradient(blackCardGradientColors) }) else this
 
 @Composable
 internal fun Modifier.dashboardPlotBackground(): Modifier =

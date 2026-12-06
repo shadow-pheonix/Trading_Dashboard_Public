@@ -67,7 +67,8 @@ internal fun PortfolioScreen(connection: Connection, onBack: () -> Unit) {
             value?.let { portfolio ->
                 item {
                     Surface(shape = MaterialTheme.shapes.large, color = colors.surface) {
-                        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.fillMaxWidth().dashboardCardBackground().padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Total equity", color = colors.onSurfaceVariant)
                             Text(money(portfolio.totals.equity), fontSize = 30.sp, fontWeight = FontWeight.Bold)
                             val totalPnl = portfolioTotalPnl(portfolio.totals)

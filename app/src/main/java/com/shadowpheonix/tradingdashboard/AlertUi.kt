@@ -110,7 +110,8 @@ private fun AlertEventCard(row: InboxAlert) {
     val title = if (event.message.startsWith("TEST NOTIFICATION")) "Test notification" else presentation.title.removePrefix("${row.connection.label.take(40)} · ")
     Surface(shape = RoundedCornerShape(22.dp), color = colors.surface,
         border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.5f))) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().dashboardCardBackground().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(if (presentation.urgent) Icons.Outlined.WarningAmber else if (presentation.category == AlertCategory.Trade) Icons.Outlined.SwapVert else Icons.Outlined.Notifications,
                     null, tint = accent, modifier = Modifier.size(22.dp))

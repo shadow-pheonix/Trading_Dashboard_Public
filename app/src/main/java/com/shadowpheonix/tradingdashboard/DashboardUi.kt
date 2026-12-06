@@ -396,7 +396,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.strategyItems(state: 
 private fun Panel(content: @Composable ColumnScope.() -> Unit) {
     Surface(shape = CardShape, color = CardSurface, border = BorderStroke(1.dp, Line.copy(alpha = 0.5f)),
         modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
+        Column(Modifier.dashboardCardBackground().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp), content = content)
     }
 }
 
@@ -416,7 +417,7 @@ private fun PnlCard(snapshot: DashboardSnapshot) {
     val metrics = snapshot.metrics
     val total = metrics.realizedPnl
     val surface = CardSurface
-    val fill = if (LocalBlackTheme.current) Modifier else Modifier.background(Brush.linearGradient(listOf(
+    val fill = if (LocalBlackTheme.current) Modifier.dashboardCardBackground() else Modifier.background(Brush.linearGradient(listOf(
         Blue.copy(alpha = 0.18f).compositeOver(surface), Blue.copy(alpha = 0.05f).compositeOver(surface))))
     Surface(shape = CardShape, modifier = Modifier.fillMaxWidth(), color = surface, border = BlackThemeCardBorder) {
         Column(fill.padding(20.dp),
@@ -490,7 +491,7 @@ internal fun MetricGrid(snapshot: DashboardSnapshot) {
 private fun Metric(label: String, value: String, color: Color, icon: ImageVector, modifier: Modifier,
                    secondaryValue: String? = null) {
     Surface(shape = RoundedCornerShape(16.dp), color = CardSurface, modifier = modifier) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Column(Modifier.dashboardCardBackground().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
             Icon(icon, null, tint = color, modifier = Modifier.background(color.copy(alpha = 0.06f), RoundedCornerShape(10.dp)).padding(8.dp).size(22.dp))
             Text(label, color = Muted, fontSize = 12.sp)
             Text(value, fontSize = 23.sp, fontWeight = FontWeight.Bold, color = color)
@@ -835,7 +836,7 @@ internal fun PortfolioOverviewCard(state: DashboardState) {
                 measurer.measure(it, Numeric.copy(fontSize = 28.sp, fontWeight = FontWeight.Bold), softWrap = false).size.width
             }.coerceAtLeast(1)
             val numberSize = (28f * (columnWidth / widest).coerceIn(0.1f, 1f)).sp
-            Column {
+            Column(Modifier.dashboardCardBackground()) {
                 Row(Modifier.fillMaxWidth().then(topFill).padding(18.dp).height(IntrinsicSize.Min),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -940,7 +941,7 @@ internal fun PositionsCard(snapshot: DashboardSnapshot) {
         models.keys.filter { it != "all" }.forEach { model ->
             val positions = snapshot.positions.filter { it.accountId == model }
             Surface(shape = HomeCardShape, color = CardSurface, modifier = Modifier.fillMaxWidth(), border = BlackThemeCardBorder) {
-                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.dashboardCardBackground().padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                     if (positions.isEmpty()) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             ModelTag(model)
@@ -1034,7 +1035,7 @@ internal fun BalancesCard(state: DashboardState) {
     val value = state.balances
     val showWallets = value?.models.orEmpty().flatMap { it.walletAllocations }.map { it.wallet }.distinct().size > 1
     Surface(shape = HomeCardShape, color = CardSurface, modifier = Modifier.fillMaxWidth(), border = BlackThemeCardBorder) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.dashboardCardBackground().padding(18.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             HomeHeading(homeSections[2], Icons.Outlined.AccountBalanceWallet) {
                 when {
                     state.balancesLoading -> Badge("Updating", Blue)

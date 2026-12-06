@@ -74,7 +74,7 @@ internal fun CandlePreview(value: MacdSnapshot?, now: Long, cached: Boolean, fai
         onClickLabel = "Open BTC full-screen chart", onClick = onOpen),
         shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp), color = colors.surface,
         border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.5f))) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.fillMaxWidth().dashboardCardBackground().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text("BTC / USDT", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)

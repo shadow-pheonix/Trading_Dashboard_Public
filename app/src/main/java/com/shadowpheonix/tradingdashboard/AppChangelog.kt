@@ -26,8 +26,8 @@ internal data class ChangelogChange(val category: ChangelogCategory, val descrip
 // Replace this list with the changes included in each release. The installed
 // package supplies the version; release workflow version numbers are dynamic.
 internal val appChangelog = listOf(
-    ChangelogChange(ChangelogCategory.BugFixes,
-        "Fullscreen chart gestures reach the full 1,024-candle history as soon as it loads."),
+    ChangelogChange(ChangelogCategory.Improvements,
+        "The Black theme now uses subtle graphite gradients on cards, with pitch-black page and chart backgrounds."),
 )
 
 @Composable

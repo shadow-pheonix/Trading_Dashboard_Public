@@ -1,9 +1,31 @@
 package com.shadowpheonix.tradingdashboard
 
+import androidx.compose.runtime.mutableStateOf
 import org.junit.Assert.*
 import org.junit.Test
 
 class ChartViewportTest {
+    @Test fun mountedGestureUsesAllHistoryWhenTheLiveTimelineReplacesTheSavedTimeline() {
+        val oldest = 1795610700000L
+        val live = List(1024) { oldest + it * MACD_INTERVAL }
+        val saved = live.subList(511, 1023)
+        val times = mutableStateOf(saved)
+        val window = mutableStateOf(ChartWindow())
+        val defaultCount = mutableStateOf(180.0)
+        val gesture = chartWindowChangeHandler(window, times, defaultCount)
+        val panToOldest: (ChartViewport) -> ChartViewport = { it.transform(times.value.size, 1.0, 100.0, 0.5) }
+
+        gesture(panToOldest, false)
+        assertEquals(saved.first().toDouble(), window.value.firstTime, 0.0)
+        times.value = live
+        assertEquals(511.0, window.value.viewport(live).first, 0.0)
+        gesture(panToOldest, false)
+        assertEquals(live.first().toDouble(), window.value.firstTime, 0.0)
+        assertEquals(0.0, window.value.viewport(live).first, 0.0)
+        gesture({ it.zoomControl(times.value.size, 1e-10) }, false)
+        assertEquals(ChartViewport(0.0, 1024.0), window.value.viewport(live))
+    }
+
     @Test fun crosshairMovesWithinACandleAndBetweenPanesWithoutSnapping() {
         val start = 1800000000000L
         val viewport = ChartViewport(20.0, 40.0).forPlot(500f, 400f)

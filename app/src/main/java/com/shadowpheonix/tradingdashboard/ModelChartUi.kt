@@ -70,6 +70,13 @@ private val chartScalesSaver = listSaver<Map<String, ChartScale>, Double>(
     } },
     restore = { values -> strategyPaneIds.zip(values.chunked(2).map { ChartScale(it[0], it[1]) }).toMap() })
 
+/** Gesture handlers stay mounted as saved history is replaced by the live series. */
+internal fun chartWindowChangeHandler(window: MutableState<ChartWindow>, times: State<List<Long>>,
+                                      defaultCount: State<Double>): ((ChartViewport) -> ChartViewport, Boolean) -> Unit =
+    { transform, keepFollowing ->
+        window.value = window.value.updated(times.value, defaultCount.value, keepFollowing, transform)
+    }
+
 @Composable
 internal fun ModelChartScreen(state: DashboardState, onBack: () -> Unit, onRefresh: () -> Unit) {
     val activity = LocalActivity.current
@@ -121,7 +128,13 @@ internal fun ModelChartScreen(state: DashboardState, onBack: () -> Unit, onRefre
         DiagnosticField.Cached to if (state.macdCached) 1L else 0L, DiagnosticField.Failed to if (failed) 1L else 0L)
     val colors = MaterialTheme.colorScheme
     val logScope = remember(scope) { diagnosticScope(scope).value }
-    var window by rememberSaveable(scope, stateSaver = chartWindowSaver) { mutableStateOf(ChartWindow()) }
+    val windowState = rememberSaveable(scope, stateSaver = chartWindowSaver) { mutableStateOf(ChartWindow()) }
+    var window by windowState
+    val currentTimes = rememberUpdatedState(times)
+    val currentDefaultCount = rememberUpdatedState(defaultCount)
+    val changeWindow = remember(windowState, currentTimes, currentDefaultCount) {
+        chartWindowChangeHandler(windowState, currentTimes, currentDefaultCount)
+    }
     var scales by rememberSaveable(scope, stateSaver = chartScalesSaver) { mutableStateOf(emptyMap<String, ChartScale>()) }
     var cursor by rememberSaveable(scope, stateSaver = chartCursorSaver) { mutableStateOf<ChartCursor?>(null) }
     val inspecting = cursor != null
@@ -148,9 +161,6 @@ internal fun ModelChartScreen(state: DashboardState, onBack: () -> Unit, onRefre
             DiagnosticField.Inspecting to if (inspecting) 1L else 0L), throttle = true)
     }
 
-    fun changeWindow(transform: (ChartViewport) -> ChartViewport, keepFollowing: Boolean = true) {
-        window = window.updated(times, defaultCount, keepFollowing, transform)
-    }
     fun latest() { window = ChartWindow(); cursor = null }
     fun toggleInspection() {
         cursor = if (inspecting) null else times.firstOrNull()?.let { first ->
@@ -181,7 +191,7 @@ internal fun ModelChartScreen(state: DashboardState, onBack: () -> Unit, onRefre
             } else {
                 InteractiveModelCanvas(candles, times, aligned, annotations, viewport, selectedIndex, cursor,
                     scales, focused, staleModels, publicModels, scope, logScope, overlayMetadata,
-                    onWindow = ::changeWindow,
+                    onWindow = changeWindow,
                     onCursor = { update -> cursor = update(cursor) },
                     onFocus = { pane -> focused = if (focused == pane) null else pane },
                     onScale = { pane, transform -> scales = scales + (pane to transform(scales[pane] ?: ChartScale())) },
@@ -234,9 +244,9 @@ internal fun ModelChartScreen(state: DashboardState, onBack: () -> Unit, onRefre
                         onClick = { menuOpen = false; latest() })
                     DropdownMenuItem(text = { Text("Reset vertical scales") }, onClick = { menuOpen = false; scales = emptyMap() })
                     DropdownMenuItem(text = { Text("Zoom in") }, enabled = viewport.count > minOf(12, times.size) && times.isNotEmpty(),
-                        onClick = { menuOpen = false; changeWindow({ it.zoomControl(times.size, 1.35) }) })
+                        onClick = { menuOpen = false; changeWindow({ it.zoomControl(currentTimes.value.size, 1.35) }, true) })
                     DropdownMenuItem(text = { Text("Zoom out") }, enabled = viewport.count < minOf(MAX_VISIBLE_CHART_CANDLES, times.size),
-                        onClick = { menuOpen = false; changeWindow({ it.zoomControl(times.size, 1 / 1.35) }) })
+                        onClick = { menuOpen = false; changeWindow({ it.zoomControl(currentTimes.value.size, 1 / 1.35) }, true) })
                     if (selectedTrades.isNotEmpty()) {
                         HorizontalDivider()
                         selectedTrades.forEach { trade ->

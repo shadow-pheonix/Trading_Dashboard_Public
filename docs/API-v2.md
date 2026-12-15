@@ -403,9 +403,13 @@ The exchange sample must start after entry and match symbol, side, size and entr
 price. Opposing positions add margin separately; a missing/invalid/mismatched leg
 makes the denominator unavailable. Addresses and per-wallet position samples stay
 server-private. The combined percentage remains combined marked P&L / summed margin.
-New clients hide older servers' unverified invested percentages when the basis
-marker is absent. The marker is optional for API compatibility and has no other
-accepted value. Combined trade-stat leverage keeps its existing separate basis.
+The marker is optional for API compatibility and has no other accepted value.
+Home's **On capital used** figure matches Telegram trade stats. The app divides
+each combined position's entry notional by its unrounded `effectiveLeverage`,
+which is already based on the sum of the underlying wallets' capital. It adds
+the results across active positions, including opposing directions. If any
+position lacks its effective leverage, the app leaves the total and return
+unavailable. The API's exchange-margin fields remain available to older clients.
 
 Updated real-money dashboard HTTP/WebSocket requests opt in with
 `X-Dashboard-Capital: all_models`. The denominator includes every configured

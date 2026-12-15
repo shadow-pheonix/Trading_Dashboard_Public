@@ -875,7 +875,7 @@ internal fun PortfolioOverviewCard(state: DashboardState) {
                     Text(money(pnl, true, snapshot?.currency ?: "USD"), style = Numeric, fontSize = numberSize,
                         fontWeight = FontWeight.Bold, color = tone(pnl))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        val returns = entryReturns(snapshot?.openPerformance)
+                        val returns = entryReturns(snapshot)
                         returns.forEachIndexed { index, item ->
                             if (index > 0) VerticalDivider(Modifier.height(58.dp), color = Line.copy(alpha = 0.6f))
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {

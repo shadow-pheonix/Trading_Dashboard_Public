@@ -44,13 +44,25 @@ val defaultAnalyticsChart = ChartView.NormalizedEquity
 data class EntryReturn(val label: String, val percentage: Double?, val usd: Double?,
     val missingAmountLabel: String = "Entry amount unavailable")
 
-// Older servers called effective-leverage capital "invested USD". Verified
-// all-model capital includes idle cash and needs its own accurate label.
-fun entryReturns(performance: OpenPerformance?): List<EntryReturn> {
-    val margin = performance?.takeIf { it.investedBasis == "entry_margin" }
+private fun openPositionCapital(positions: List<Position>): Double? {
+    // The server derives effective leverage from the sum of each group's wallet capital.
+    val total = positions.sumOf { position ->
+        val leverage = position.effectiveLeverage?.takeIf { it.isFinite() && it > 0 } ?: return null
+        val notional = positionNotionalUsd(position) ?: return null
+        notional / leverage
+    }
+    return total.takeIf { it.isFinite() && it > 0 }
+}
+
+fun entryReturns(snapshot: DashboardSnapshot?): List<EntryReturn> {
+    val invested = snapshot?.let { openPositionCapital(it.positions) }
+    val investedReturn = invested?.let { basis ->
+        snapshot?.metrics?.unrealizedPnl?.let { (it / basis * 100).takeIf(Double::isFinite) }
+    }
+    val performance = snapshot?.openPerformance
     val allModels = performance?.entryEquityBasis == "all_model_capital"
     val capital = performance?.takeIf { allModels || !it.usesIdleBalances }
-    return listOf(EntryReturn("On entry margin", margin?.investedReturnPct, margin?.investedUsd),
+    return listOf(EntryReturn("On capital used", investedReturn, invested, "Capital used unavailable"),
         EntryReturn(if (allModels) "On all-model capital" else "On entry capital",
             capital?.entryEquityReturnPct, capital?.entryEquityUsd,
             if (allModels) "Capital amount unavailable" else "Entry amount unavailable"))

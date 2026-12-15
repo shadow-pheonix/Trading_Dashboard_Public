@@ -153,9 +153,8 @@ each instance, the single update time beside Read-only portfolio, and that faile
 explicitly stale. Compare balances privately with current perpetual account
 equity for the configured addresses.
 
-Check that invested return uses recorded entry margin, or matched Hyperliquid
-entry notional divided by its actual exchange leverage, rather than the bot's
-effective exposure leverage. With the updated app, **On all-model capital**
+Check that **On capital used** matches the sum of Telegram's active position
+capital, including both A/B wallets. **On all-model capital**
 must include entry snapshots for open models and sampled cash for flat models.
 Check M1/M2/M3 alone and in combinations. Let a flat model enter, including A
 and B entering separately: its entry snapshots must replace idle cash once,
@@ -312,15 +311,13 @@ the last close and current snapshot must occupy their own time positions, with
 the elapsed time visible horizontally. Test the Fingerprint unlock switch across
 closing/reopening: disabled opens directly; enabled requires Android authentication
 after closing, while tabs/background/resume preserve an unlocked session.
-Check Home's entry-margin and all-model-capital returns with a $10,000 HL entry
-at 5x exchange leverage and saved entry equity $5,000: $1,000 P&L must show 50%
-on $2,000 margin even without a saved margin field. With zero capital in other
-models the all-model return is 20% on $5,000; an additional $5,000 idle capital
-must change it to 10% on $10,000 without changing the margin return.
-Zero P&L must show 0% with the same $2,000 basis; opposing A/B margins must add.
-An unavailable/mismatched HL sample, an older server without its verified
-margin basis must not appear as verified margin. Idle cash belongs only in the
-explicitly labelled all-model denominator, never in historical entry amounts.
+Check Home with a $10,000 position at 4x effective leverage and $5,000 of
+recorded entry equity. A $1,000 gain shows 40% on $2,500 of capital used.
+With zero capital in other models, the all-model return is 20% on $5,000. An
+additional $5,000 idle capital changes the all-model return to 10% on $10,000.
+Zero P&L shows 0% on the same $2,500. Combine the capital of opposing A/B
+positions, and verify that missing effective leverage makes the capital-used
+figure unavailable. Include idle cash only in the labelled all-model total.
 Confirm combined-size leverage and Analytics snapshot estimates retain their
 existing calculations. Foreground streams must refresh the existing account
 request at most once per ten seconds; charts, Backtest and alert streams must not.

@@ -22,28 +22,58 @@ class OpenPerformanceTest {
         accounts = listOf(Account("M1", "M1"), Account("M2", "M2"), Account("M3", "M3")),
         metrics = Metrics(unrealizedPnl = pnl), dataSource = "bot_files_binance", priceUpdatedAt = time)
 
-    @Test fun actualMarginAndFullEntryCapitalHaveDifferentCashBases() {
+    private fun position(id: String, size: Double = 2.0, entry: Double = 100.0,
+                         effectiveLeverage: Double? = 2.0) =
+        Position(id, "M1", "BTCUSDT", "SHORT", size, entry, null, null, 6.0, effectiveLeverage = effectiveLeverage)
+
+    @Test fun positionCapitalAndFullEntryCapitalHaveDifferentDisplayBases() {
         for (pnl in listOf(1000.0, -1000.0, 0.0)) {
             val performance = OpenPerformance(2000.0, 5000.0, pnl/2000*100, pnl/5000*100, investedBasis = "entry_margin")
-            val value = snapshot(pnl).copy(openPerformance = performance)
+            val value = snapshot(pnl).copy(openPerformance = performance,
+                positions = listOf(position("M1", size = 100.0, effectiveLeverage = 4.0)))
             validateSnapshot(value, "All", "all")
-            val returns = entryReturns(performance)
-            assertEquals(2000.0, returns[0].usd!!, 0.0)
-            assertEquals(pnl/2000*100, returns[0].percentage!!, 0.0)
+            val returns = entryReturns(value)
+            assertEquals(2500.0, returns[0].usd!!, 0.0)
+            assertEquals(pnl/2500*100, returns[0].percentage!!, 0.0)
             assertEquals(5000.0, returns[1].usd!!, 0.0)
             assertEquals(pnl/5000*100, returns[1].percentage!!, 0.0)
             assertEquals(performance, dashboardJson.decodeFromString<DashboardSnapshot>(dashboardJson.encodeToString(value)).openPerformance)
         }
     }
 
+    @Test fun homeMatchesCombinedWalletCapitalAtFullLeveragePrecision() {
+        val value = snapshot(180.0).copy(
+            positions = listOf(position("M1", size = 30.0, entry = 100.0,
+                effectiveLeverage = 3000.0 / (1500.0 + 750.0))),
+            openPerformance = OpenPerformance(500.0, 6000.0, 36.0, 3.0,
+                investedBasis = "entry_margin", entryEquityBasis = "all_model_capital"))
+        val returns = entryReturns(value)
+        assertEquals("On capital used", returns[0].label)
+        assertEquals(2250.0, returns[0].usd!!, 0.005)
+        assertEquals(8.0, returns[0].percentage!!, 0.001)
+        assertEquals(6000.0, returns[1].usd!!, 0.0)
+    }
+
+    @Test fun capitalUsedSumsOpposingPositionsAndRequiresEveryPositionsBasis() {
+        val short = position("short")
+        val long = position("long", size = 3.0, effectiveLeverage = 1.5).copy(side = "LONG")
+        val value = snapshot().copy(positions = listOf(short, long))
+        assertEquals(300.0, entryReturns(value)[0].usd!!, 0.0)
+        assertEquals(20.0, entryReturns(value)[0].percentage!!, 0.0)
+        val missing = entryReturns(value.copy(positions = listOf(short, long.copy(effectiveLeverage = null))))[0]
+        assertNull(missing.usd)
+        assertNull(missing.percentage)
+    }
+
     @Test fun oldIncorrectInvestmentBasisAndCurrentIdleCashAreNotShownAsEntryAmounts() {
         val legacy = OpenPerformance(5000.0, 5000.0, 20.0, 20.0)
-        assertNull(entryReturns(legacy)[0].percentage)
-        assertNull(entryReturns(legacy)[0].usd)
-        assertEquals(20.0, entryReturns(legacy)[1].percentage!!, 0.0)
+        val saved = snapshot(1000.0).copy(openPerformance = legacy)
+        assertNull(entryReturns(saved)[0].percentage)
+        assertNull(entryReturns(saved)[0].usd)
+        assertEquals(20.0, entryReturns(saved)[1].percentage!!, 0.0)
         val idle = legacy.copy(usesIdleBalances = true, idleBalanceSampledAt = time, investedBasis = "entry_margin")
-        assertNull(entryReturns(idle)[1].percentage)
-        assertNull(entryReturns(idle)[1].usd)
+        assertNull(entryReturns(saved.copy(openPerformance = idle))[1].percentage)
+        assertNull(entryReturns(saved.copy(openPerformance = idle))[1].usd)
         assertTrue(entryReturns(null).all { it.percentage == null && it.usd == null })
         // Existing Analytics snapshot compounding still receives its labelled mixed basis.
         assertEquals(20.0, idle.entryEquityReturnPct!!, 0.0)
@@ -58,15 +88,15 @@ class OpenPerformanceTest {
             usesIdleBalances = false, idleBalanceSampledAt = null)
         validateSnapshot(snapshot().copy(openPerformance = allOpen), "All", "all")
         for (value in listOf(mixed, allOpen)) {
-            val capital = entryReturns(value)[1]
+            val capital = entryReturns(snapshot().copy(openPerformance = value))[1]
             assertEquals("On all-model capital", capital.label)
             assertEquals(value.entryEquityUsd, capital.usd)
             assertEquals(value.entryEquityReturnPct, capital.percentage)
             val encoded = dashboardJson.encodeToString(snapshot().copy(openPerformance = value))
             assertEquals(value, dashboardJson.decodeFromString<DashboardSnapshot>(encoded).openPerformance)
         }
-        val missing = entryReturns(mixed.copy(entryEquityUsd = null, entryEquityReturnPct = null,
-            idleBalanceSampledAt = null))[1]
+        val missing = entryReturns(snapshot().copy(openPerformance = mixed.copy(
+            entryEquityUsd = null, entryEquityReturnPct = null, idleBalanceSampledAt = null)))[1]
         assertNull(missing.percentage)
         assertEquals("Capital amount unavailable", missing.missingAmountLabel)
         val invalid = mixed.copy(entryEquityBasis = "current_total_equity")

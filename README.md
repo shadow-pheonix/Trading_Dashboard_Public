@@ -16,9 +16,8 @@ with readable profit/loss colors and bottom navigation. Kotlin + Jetpack Compose
   badge. Active trades and Account balances follow. The BTC dot tracks
   consecutive price moves (green up, red down), retaining its color on equal
   quotes and appearing neutral before comparison or when stale/offline.
-  The bracketed change is over 24 hours. Open P&L separates entry margin from full
-  wallet capital at entry and shows each dollar basis. Existing trades use matched
-  Hyperliquid entry value / exchange leverage when no margin snapshot was saved.
+  The bracketed change is over 24 hours. Open P&L shows return on the capital
+  used by active positions and return on all-model capital, with each dollar basis.
   See the [calculation contract](docs/API-v2.md#live-btc-and-open-returns).
 - M1/M2/M3 combine Wallet A/B while keeping opposing directions visible;
   combined USD size shows leverage using the [Telegram trade-stats calculation](docs/API-v2.md#endpoints-and-model-projection), such as `$38,500.52 (4.0x)`.
